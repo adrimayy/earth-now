@@ -406,20 +406,45 @@ def to_map(a, lat, lon):
     return out, np.clip(full, 0, 1).astype(np.float32)
 
 
-def model_cloud(model, R_sat, trust, lat):
-    """The model's cloud as brightness, scaled so that it matches the satellites on average where both exist.
-    model['cw'] is the water in cloud above each place (kg/m2), model['tc'] how much of the sky is covered (%)."""
-    tau = 60.0*np.maximum(model['cw'], 0.0)*np.sqrt(np.clip(model['tc']/100.0, 0.0, 1.0))
+def model_cloud(model, R_sat, trust, lat, sea=None):
+    """The model's cloud as brightness, put in the satellites' terms.
+    model['cw'] is the water in cloud above each place (kg/m2), model['tc'] how much of the sky is covered (%).
+
+    A first figure comes from the cloud water. It runs low: where the model has a little cloud the satellites see a
+    good deal more, and left as it is, cloud stopped short in a ring where the satellites' view ends (near 65 degrees),
+    with next to nothing beyond. So the figure is re-expressed: in the last 14 degrees the satellites see well, each
+    hemisphere on its own, the model's values and the satellites' are both put in order, and each model value is
+    given the satellite value of the same rank. That keeps the model's pattern - where its cloud is, and where its
+    clear sky - and gives it the satellites' range of brightness, so cloud carries on across the join.
+
+    Only over the sea (sea: 1 where there is water, the app's own map). The zone the two are compared in is nearly all
+    ocean, and what holds there does not hold over the ice sheets, where the model's thin cloud really is thin."""
+    cover = np.clip(model['tc']/100.0, 0.0, 1.0)
+    tau = 60.0*np.maximum(model['cw'], 0.0)*np.sqrt(cover)
     Rm = 0.075*tau/(1.0 + 0.075*tau)
-    sel = (trust > 0.99) & (np.abs(lat)[:, None] > 40) & (np.abs(lat)[:, None] < 60)
-    k = 1.0
-    if sel.sum() > 50000:
-        k = float(np.clip(R_sat[sel].mean()/max(Rm[sel].mean(), 1e-3), 0.4, 2.5))
-    log('  model cloud scaled by %.2f' % k)
-    return np.clip(Rm*k, 0.0, 0.93).astype(np.float32)
+    a = np.abs(lat)[:, None]
+    sel = (trust > 0.99) & (a > 40) & (a < 60)
+    k = float(np.clip(R_sat[sel].mean()/max(Rm[sel].mean(), 1e-3), 0.4, 2.5)) if sel.sum() > 50000 else 1.0
+    out = np.clip(Rm*k, 0.0, 0.93)                           # the old way: what stays if there is too little to compare
+    v = Rm + 0.02*cover                                      # (sky the model has covered, with next to no water in it, ranks just above clear sky)
+    q = np.linspace(0.0, 1.0, 101)
+    how = []
+    wet = np.ones_like(out) if sea is None else np.clip(sea, 0.0, 1.0)
+    for name, hemi in (('south', lat < 0), ('north', lat > 0)):
+        near = (trust > 0.99) & (a > 48) & (a < 62) & hemi[:, None] & (wet > 0.5)
+        if near.sum() < 100000:
+            how.append('%s: scaled by %.2f' % (name, k))
+            continue
+        mq = np.quantile(v[near][::7], q)
+        sq = np.quantile(R_sat[near][::7], q)
+        mq = np.maximum.accumulate(mq + 1.0e-6*np.arange(101))
+        out[hemi] = out[hemi] + wet[hemi]*(np.interp(v[hemi], mq, sq) - out[hemi])
+        how.append('%s: by rank (model %.2f, %.2f, %.2f -> %.2f, %.2f, %.2f)' % (name, mq[25], mq[50], mq[75], sq[25], sq[50], sq[75]))
+    log('  model cloud ' + '; '.join(how))
+    return np.clip(out, 0.0, 0.93).astype(np.float32)
 
 
-def compose(R, trust, top, lat, lon, model_raw, previous=None):
+def compose(R, trust, top, lat, lon, model_raw, previous=None, sea=None):
     """The finished pictures (uint8): the cloud map (W x H) and the height of the cloud tops (W/2 x H/2, 0 to TOP_KM).
     The satellites where they see, the model beyond, last hour's map if there is no model."""
     num, _ = to_map(R*trust, lat, lon)
@@ -431,7 +456,7 @@ def compose(R, trust, top, lat, lon, model_raw, previous=None):
     out_lon = -180.0 + (np.arange(W) + 0.5)*(360.0/W)
     if model_raw is not None:
         m = {k: on_grid(v, out_lat, out_lon, lon0=0.0) for k, v in model_raw.items() if k in ('cw', 'tc')}
-        other = model_cloud(m, Rs, den, out_lat)
+        other = model_cloud(m, Rs, den, out_lat, sea)
     elif previous is not None:
         c = np.clip((previous.astype(np.float32)/255.0 - 0.06)/0.94, 0.0, 1.0)
         other = brightness(c)
@@ -524,7 +549,8 @@ def main():
     previous = None
     if model_raw is None and args.previous and os.path.exists(args.previous):
         previous = np.asarray(Image.open(args.previous).convert('L').resize((W, H)))
-    out, tops = compose(R, trust, more['top'], lat, lon, model_raw, previous)
+    sea = water if water.shape == (H, W) else np.asarray(Image.fromarray(np.round(water*255).astype(np.uint8)).resize((W, H), Image.BILINEAR), dtype=np.float32)/255.0
+    out, tops = compose(R, trust, more['top'], lat, lon, model_raw, previous, sea)
     os.makedirs(args.out, exist_ok=True)
     # Each hour's pictures get their own names, listed in clouds.json: a fixed name can be answered from a server's
     # short-lived copy of the hour before. clouds.jpg stays as well, for copies of the app from before this.
