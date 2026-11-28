@@ -582,6 +582,15 @@ void main(){
   vec3 Lg = vec3(0.0); float Lw = 0.0;                        // ground: light toward the eye; what a white surface would send
   if (cov > 0.0){                                             // (rays that miss the globe skip all of this)
   float water = textureGrad(tWater, uv, dx, dy).r;
+  // Antarctica's floating ice shelves (Ross, Ronne, Amery, Larsen...) are snow, as white as the ice sheet behind them.
+  // The ground picture paints them grey and tan - 9% of the continent, and from afar they looked like holes in it.
+  // South of 66 S everything within a couple of hundred metres of sea level that is not sea - by the coastline map, or
+  // because the height map has it standing above the water (the two disagree in places) - is such ice; rock there
+  // stands higher.
+  float hS = textureGrad(tTopo, uv, dx, dy).r*6400.0;
+  float shelf = (1.0 - smoothstep(-66.0, -62.0, degrees(asin(clamp(n.y, -1.0, 1.0)))))*(1.0 - smoothstep(150.0, 350.0, hS))
+              * max(1.0 - water, smoothstep(5.0, 20.0, hS));
+  water *= 1.0 - shelf;
   vec3 tex = pow(textureGrad(tDay, uv, dx, dy).rgb, vec3(2.2));
   tex = max(tex + mix(seasonD(uv, uMonth.x), seasonD(uv, uMonth.y), uMonth.z), 0.0);
   float ice = water*smoothstep(0.12, 0.3, lum(tex));          // sea ice: bright, matte, no glint
@@ -594,6 +603,7 @@ void main(){
   albedo = mix(albedo, vec3(0.90, 0.94, 0.96)*clamp(tl/0.6, 0.6, 1.0), snowy);
   albedo = mix(albedo, tex, water);                         // ocean colours were already set from optics
   albedo = mix(albedo, vec3(0.80, 0.84, 0.88)*clamp(lum(tex)/0.55, 0.5, 1.05), ice);
+  albedo = mix(albedo, vec3(0.90, 0.94, 0.96)*0.97, shelf);
   float lightsV = textureGrad(tLights, uv, dx, dy).r;
   float lat = asin(clamp(n.y,-1.,1.)), lon = atan(n.x, n.z);
   vec3 east = vec3(cos(lon), 0.0, -sin(lon));
