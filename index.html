@@ -300,10 +300,18 @@ float cloudsW(vec3 p, vec3 pw, float oct){
     float wCi = high*(1.0 - smoothstep(0.22, 0.55, cT));                          // thin and high: cirrus
     if (max(c, cT) > 0.004){
       float flatv = (1.0 - smoothstep(2.0, 3.5, hk))*smoothstep(0.86, 0.97, c);     // low and full: stratus, fog
-      // (Heaped cloud needs a surface that warms the air above it. Over the polar ice and the seas round it low cloud
-    // lies in thin even sheets; there is no measurement of its texture there either - beyond 72 degrees the cloud
-    // comes from the weather model.)
-    float polar = smoothstep(62.0, 72.0, abs(lat));
+      // (Heaped cloud needs a surface that warms the air above it. Over ice - the Antarctic continent with its shelves,
+    // Greenland's ice sheet, the pack ice near the poles - low cloud lies in thin even sheets. Over the open sea
+    // round Antarctica it is heaped as anywhere else: this goes by what is underneath, not by a line of latitude,
+    // which showed as a ring.)
+    float polar = smoothstep(74.0, 82.0, abs(lat));
+    if (abs(lat) > 58.0){
+      vec2 uvp = uvOf(p);
+      float land = 1.0 - textureLod(tWater, uvp, lod + 1.0).r;
+      float iceLand = lat < 0.0 ? smoothstep(60.0, 65.0, -lat)
+                                : smoothstep(60.0, 66.0, lat)*smoothstep(1000.0, 1800.0, textureLod(tTopo, uvp, lod + 2.0).r*6400.0);
+      polar = max(polar, land*iceLand);
+    }
     float wBr = (1.0 - smoothstep(2.5, 6.0, hk))*(1.0 - flatv)*(1.0 - wCi)*(1.0 - polar);   // low and not full: broken into clumps
       float wSo = max(1.0 - wCi - wBr, 0.0);                                        // the rest: a continuous sheet
       float deepv = high*smoothstep(0.45, 0.8, c);                                  // thick and high: storm and front tops

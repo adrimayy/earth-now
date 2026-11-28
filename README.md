@@ -37,7 +37,7 @@ Online, the app shows this hour's clouds. A job in this repository builds the ma
 
 - **The hourly mosaic of the weather satellites** (GMGSI: GOES-West, GOES-East, two Meteosats and Himawari). In daylight, cloud is whatever is brighter in visible light than that place's clear-sky look, which is the darkest it has been at the same hour over the past week. At night, cloud is whatever is colder in infrared than the week's warmest reading.
 - **How high the cloud tops are**, from how much colder they are than the ground in the same infrared pictures (about 6.5 °C for every kilometre). Thin cloud lets the warm ground shine through and reads lower than it is; in daylight the visible picture says how thin it is (dim means thin), and the ground's share of the reading is taken out. The app draws each cloud at that height.
-- **The GFS weather model**, for what the satellites cannot give: cloud poleward of about 60 to 65°, low cloud at night (it is as warm as the ground, so infrared does not see it), the ground temperature (so that cold air behind a front is not read as cloud), and where snow and ice lie.
+- **The GFS weather model**, for what the satellites cannot give: cloud poleward of about 60 to 65°, low cloud at night (it is as warm as the ground, so infrared does not see it), the ground temperature (so that cold air behind a front is not read as cloud), and where snow and ice lie. Over the sea, the model's cloud is put in the satellites' terms before it is used: in the last 14° the satellites see well, model values and satellite values are ranked, and each model value takes the satellite value of the same rank. Without that the model's cloud is much fainter than the satellites', and cloud stopped in a ring around each pole where the satellites' view ends.
 
 Limits:
 
@@ -52,11 +52,12 @@ Limits:
   - in between (middle cloud): a continuous, gently uneven sheet.
 
   Which family is where is measured. The single clumps and streaks are not the real ones, and cirrus streaks always run roughly east-west.
-- Poleward of about 70° low cloud is drawn as a thin even sheet, not as clumps: heaped cloud needs a surface that warms the air, and there is no measurement of its texture there (the cloud comes from the weather model).
+- Over ice (Antarctica with its ice shelves, Greenland's ice sheet, the pack ice within about 10° of the poles) low cloud is drawn as a thin even sheet, not as clumps: heaped cloud needs a surface that warms the air. This goes by what lies underneath, not by latitude.
 - Cloud heights are measured from the ground up, so the app adds the height of the ground below (smoothed over about 150 km). Cloud over Antarctica's ice or over Tibet sits above the surface, not inside it.
 - Only one layer is known at each spot. Thin high cloud above low cloud is filed at a height between the two.
 - Without this project's map (the stand-in picture or the stored map) there are no measured heights: only the brightest cloud is drawn as deep, the rest as low, and there is no cirrus.
 - Seen from the side, cloud is a lit, lumpy sheet at the right height, not a true volume: towers do not stand up as separate shapes.
+- Poleward of about 65° no satellite in this map sees the cloud. What is drawn there is the weather model's forecast: the pattern is the model's, not an observation.
 - At night there is no visible picture to say how thin a cloud is, so thin high cloud is still placed too low there and drawn as low cloud.
 - Where two satellites' views meet (near 106° W, 38° W, 23° E, 93° E and 178° W) a faint straight step can show, mostly at a low Sun.
 
