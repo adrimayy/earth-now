@@ -53,6 +53,11 @@ uniform float uSigma, uScot, uBlack; // eye adaptation state; uBlack: discounted
 uniform vec4  uFlow; uniform vec3 uOff;
 uniform vec4  uStorm[8];
 uniform sampler2D tDay, tLights, tTopo, tRug, tWater, tMoon, tMW, tCloud, tSeason, tLive, tMoonH, tMoonB;
+// Ground detail (optional, streamed): satellite photographs of the ground, 5 km down to 19 m a pixel, kept as a
+// stack of pictures round the spot being looked at - each level twice as sharp as the one before and half as wide.
+uniform highp sampler2DArray tTile, tTileOK;              // the levels; and which of their tiles have arrived
+uniform vec3 uTileWin[9];                                  // per level: the window's first tile (x, y), tiles round the world
+uniform vec4 uTile;                                        // levels in use (0: none), tiles across a window, tiles down, log2(level 0's pixel in radians / sharpness bias)
 uniform vec3 uEcl;                   // north pole of the plane of the planets (ecliptic)
 uniform float uKp;                   // how disturbed Earth's magnetic field is right now (0 calm .. 9 great storm)
 uniform float uMoonHi;               // the Moon's relief and sharper map, loaded on approaching it: 0 = not there, 1 = in use
@@ -535,6 +540,59 @@ float moonPhase(float cosA){
   return real/max(ls, 1.0e-3);
 }
 
+// One level of the ground detail at map position uv: its colour, and how far it can be used there (0: not at all).
+// Every tile keeps one place in the level's picture - its number, counted round and round - so that nothing has to be
+// moved when the window follows the view.
+vec4 tileLevel(vec2 uv, int i){
+  vec3 win = uTileWin[i];
+  vec2 t = vec2(uv.x*win.z, uv.y*win.z*0.5);                // where, in tiles
+  vec2 q = vec2(mod(t.x - win.x, win.z), t.y - win.y);      // how far into the window (it may straddle the date line)
+  vec2 e = min(q, uTile.yz - q);                            // ...and how far from its edge
+  float inside = smoothstep(0.03, 0.5, min(e.x, e.y));
+  if (inside <= 0.0) return vec4(0.0);
+  vec3 tc = vec3(t/uTile.yz, float(i));
+  float ok = textureLod(tTileOK, tc, 0.0).r;                // (falls away toward a tile that has not arrived)
+  if (ok <= 0.5) return vec4(0.0);
+  return vec4(textureLod(tTile, tc, 0.0).rgb, inside*smoothstep(0.5, 0.98, ok));
+}
+// The sharpest detail there is at uv for a pixel that covers fpix radians of ground: colour, and how much of it was found.
+vec4 tileFine(vec2 uv, float fpix){
+  float lf = min(uTile.w - log2(fpix), uTile.x - 1.0);      // the level whose pixels are the size of this one
+  if (lf <= -1.0) return vec4(0.0);
+  int i1 = int(ceil(lf));
+  float f = 1.0 - (float(i1) - lf);                         // (the sharper of the two levels comes in gradually)
+  vec3 col = vec3(0.0); float rem = 1.0, got = 0.0;
+  for (int k = 0; k < 5; k++){                              // what a level cannot give, the next coarser one does
+    int i = i1 - k;
+    if (i < 0 || rem < 0.02) break;
+    vec4 c = tileLevel(uv, i);
+    float w = c.a*(k == 0 ? f : 1.0);
+    col += rem*w*c.rgb; got += rem*w; rem *= 1.0 - w;
+  }
+  return vec4(col/max(got, 1.0e-4), got);
+}
+// The same photographs at 5 km a pixel - level 0, which is the very grid of the app's own ground picture, read the
+// same way (or, where the app carries the picture at half that sharpness, averaged over as much).
+vec4 tileRef(vec2 uv){
+  vec3 win = uTileWin[0];
+  vec2 t = vec2(uv.x*win.z, uv.y*win.z*0.5);
+  vec2 q = vec2(mod(t.x - win.x, win.z), t.y - win.y);
+  vec2 e = min(q, uTile.yz - q);
+  float inside = smoothstep(0.1, 0.6, min(e.x, e.y));
+  if (inside <= 0.0) return vec4(0.0);
+  vec3 tc = vec3(t/uTile.yz, 0.0);
+  float ok = textureLod(tTileOK, tc, 0.0).r;
+  if (ok <= 0.5) return vec4(0.0);
+  vec3 c;
+  if (uTexR > 1000.0) c = textureLod(tTile, tc, 0.0).rgb;
+  else {
+    vec2 d = 0.5/(256.0*uTile.yz);
+    c = 0.25*(textureLod(tTile, tc + vec3(d.x, d.y, 0.0), 0.0).rgb + textureLod(tTile, tc + vec3(-d.x, d.y, 0.0), 0.0).rgb
+            + textureLod(tTile, tc + vec3(d.x, -d.y, 0.0), 0.0).rgb + textureLod(tTile, tc + vec3(-d.x, -d.y, 0.0), 0.0).rgb);
+  }
+  return vec4(c, inside*smoothstep(0.5, 0.98, ok));
+}
+
 void main(){
   vec3 Lcity = vec3(0.0);                                   // street lighting reaching the eye from this spot (kept apart: see the rods, at the end)
   vec2 fc = gl_FragCoord.xy - 0.5*uRes;
@@ -601,6 +659,25 @@ void main(){
   water *= 1.0 - shelf;
   vec3 tex = pow(textureGrad(tDay, uv, dx, dy).rgb, vec3(2.2));
   tex = max(tex + mix(seasonD(uv, uMonth.x), seasonD(uv, uMonth.y), uMonth.z), 0.0);
+  // Ground detail. The photographs are a cloud-free patchwork of one year's clear days, coloured for display: they do
+  // not give this month's colours or a calibrated brightness. So they are used for what they add - how each spot
+  // differs from the average of the ground round it - and that is laid over the app's own picture, which keeps the
+  // season, the calibration below and an unbroken join with the view from afar.
+  if (uTile.x > 0.5){
+    vec4 dF = tileFine(uv, fp/sqrt(max(dot(n, -rd), 0.06)));
+    if (dF.a > 0.0){
+      vec4 dR = tileRef(uv);
+      float w = dF.a*dR.a;
+      vec3 ratio = clamp((dF.rgb + 0.012)/(dR.rgb + 0.012), 0.3, 3.3);
+      // the shoreline, which the app's own map of the sea only knows to 10 km: near it, ground darker than its
+      // surroundings is water, brighter is land
+      float lr = lum(dF.rgb + 0.012)/lum(dR.rgb + 0.012);
+      water = clamp(water + 4.0*water*(1.0 - water)*w*clamp((1.0 - lr)*1.5, -1.0, 1.0), 0.0, 1.0);
+      // (land only: the open sea is not photographed, and near shore the photographs carry glints and seams the
+      // app's own sea, worked out from the light, should not inherit)
+      tex = min(tex*mix(vec3(1.0), ratio, w*(1.0 - water)), vec3(1.2));
+    }
+  }
   float ice = water*smoothstep(0.12, 0.3, lum(tex));          // sea ice: bright, matte, no glint
   water *= 1.0 - ice;
   // The map is a display image, not reflectance: calibrate. Land is desaturated and scaled toward measured
@@ -1163,7 +1240,7 @@ function program(vs, fs){ const p = gl.createProgram(); gl.attachShader(p, sh(gl
 const P = program(VS, FS), SP = program(SVS, SFS), CP = program(VS, CFS);
 function locs(p, names){ const o = {}; for (const n of names) o[n] = gl.getUniformLocation(p, n); return o; }
 const U = locs(P, ['uMode','uRes','uPix','uCam','uVR','uVU','uVB','uSun','uEsun','uSunRad','uDec','uMoon','uMX','uMY','uMZ',
-  'uEmoon','uEearth','uW2G','uGd','uGc','uGn','uSigma','uScot','uBlack','uFlow','uOff','uStorm','tDay','tLights','tTopo','tWater','tMoon','tMW','tCloud','tSeason','tLive','uTops','tMoonH','tMoonB','uMoonHi','uKp','uEcl','uMonth','uLive','uLiveAge','tRug','uNoCloud','uTexR','uQ']);
+  'uEmoon','uEearth','uW2G','uGd','uGc','uGn','uSigma','uScot','uBlack','uFlow','uOff','uStorm','tDay','tLights','tTopo','tWater','tMoon','tMW','tCloud','tSeason','tLive','uTops','tMoonH','tMoonB','uMoonHi','uKp','uEcl','uMonth','uLive','uLiveAge','tRug','uNoCloud','uTexR','uQ','tTile','tTileOK','uTile','uTileWin']);
 const CU = locs(CP, ['tScene','uRes','uSub','uMax','uTexel','uBlur']);
 const SU = locs(SP, ['uJ2W','uCam','uVR','uVU','uVB','uPix','uRes','uEth','uPx','uMoon']);
 const LP = program(LVS, LFS), LU = locs(LP, ['uCam','uVR','uVU','uVB','uPix','uW','uRes']);
@@ -1943,8 +2020,154 @@ function glareAt(px, py, c){                            // c: the small picture 
   }
   return L;
 }
+// ---------------------------------------------------------------- ground detail: satellite photographs, streamed
+// Being tried out: off until the app has once been opened with ?detail=1 at the end of its address (?detail=0 turns
+// it off again; the choice is remembered on the device). The ground picture built into the app has 5 km to a
+// pixel, sharp enough for the eye only from above 17,000 km. Below that, tiles of Sentinel-2 photographs (19 m at
+// the finest used) are fetched for the spot being looked at and kept as nine pictures, each twice as sharp as the last and
+// half as wide (see tileLevel in the shader). Everything about them is optional: with no connection, a slow server or
+// a phone that cannot hold them, the app shows what it always has.
+const DETAIL = (() => {
+  gl.useProgram(P); gl.uniform1i(U.tTile, 14); gl.uniform1i(U.tTileOK, 15);
+  const Z0 = 4, NL = 9, T = 256, BIAS = 1.25;               // level 0 is map zoom 4 - 5 km a pixel, the very grid of the app's own ground picture - and the last is zoom 12, 19 m; a tile is 256 pixels; BIAS: screen pixels per photo pixel
+  const asked = /[?&]detail=([01])\b/.exec(location.search);
+  let on = false;
+  try { if (asked) localStorage.setItem('detail', asked[1]); on = localStorage.getItem('detail') === '1'; } catch (e){ on = !!asked && asked[1] === '1'; }
+  on = on && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 16 && gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) >= NL;
+  const NX = coarse && innerWidth < innerHeight ? 4 : 8, NY = 8;   // tiles across and down a window (a phone held upright: 4 by 8)
+  const make = (unit, fmt, w, h, n) => {
+    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, fmt, w, h, n);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    return t;
+  };
+  while (gl.getError() !== gl.NO_ERROR);
+  let tex = make(14, gl.SRGB8_ALPHA8, on ? NX*T : 1, on ? NY*T : 1, on ? NL : 1);
+  if (on && gl.getError() !== gl.NO_ERROR){                 // (no room for it on this device: do without)
+    gl.deleteTexture(tex); on = false; tex = make(14, gl.SRGB8_ALPHA8, 1, 1, 1);
+  }
+  const okTex = make(15, gl.R8, on ? NX : 1, on ? NY : 1, on ? NL : 1);
+  const win = new Float32Array(27);
+  if (!on) return { on: false, levels: 0, NX: 1, NY: 1, win, w: 0, update(){}, state: () => null };
+  const URL_ = window.__tileURL || 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024/default/WGS84/{z}/{y}/{x}.jpg';
+  const CREDIT = 'Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)';
+  const lev = [];
+  for (let i = 0; i < NL; i++){ lev.push({ x0: -1, y0: -1, nx: 2**(Z0 + i + 1), key: new Float64Array(NX*NY).fill(-1), ok: new Uint8Array(NX*NY), stale: false }); win[i*3 + 2] = lev[i].nx; }
+  const KEY = (i, X, Y) => (i*8192 + Y)*16384 + X;          // one number per tile
+  const flying = new Map(), skip = new Map();               // being fetched; not to be asked for again (yet)
+  let active = 0, queue = [], wins = 0, fails = 0, dead = false, lastKick = 0, puts = 0, store = null, credited = false, fu = 0, fv = 0;
+  if (window.caches) caches.open('earth-tiles').then(c => { store = c; }).catch(() => {});
+  const wanted = key => { const X = key % 16384, r = Math.floor(key/16384), Y = r % 8192, i = Math.floor(r/8192); return i < active && lev[i].key[(X % NX) + (Y % NY)*NX] === key; };
+  function credit(){
+    if (credited) return; credited = true;
+    const d = document.createElement('div'); d.textContent = CREDIT;
+    d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));font:11px/1.3 system-ui,sans-serif;color:rgba(255,255,255,.8);text-shadow:0 0 3px #000;pointer-events:none;transition:opacity 2s;z-index:5';
+    document.body.appendChild(d); setTimeout(() => { d.style.opacity = 0; }, 9000); setTimeout(() => d.remove(), 12000);
+  }
+  function flush(){                                         // tell the shader which tiles are there
+    gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D_ARRAY, okTex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    for (let i = 0; i < NL; i++) if (lev[i].stale){ gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, NX, NY, 1, gl.RED, gl.UNSIGNED_BYTE, lev[i].ok); lev[i].stale = false; }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  }
+  function place(i, X, Y, key, bmp){
+    const L = lev[i], slot = (X % NX) + (Y % NY)*NX;
+    if (L.key[slot] !== key || bmp.width !== T || bmp.height !== T) return;
+    gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, (X % NX)*T, (Y % NY)*T, i, T, T, 1, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+    L.ok[slot] = 255; L.stale = true; flush(); credit();
+    const now = performance.now();                          // a new still picture, but not one for every tile
+    if (now - lastKick > 600 || (!queue.length && flying.size <= 1)){ lastKick = now; settled = false; }
+  }
+  async function load(i, X, Y, key){
+    const url = URL_.replace('{z}', Z0 + i).replace('{y}', Y).replace('{x}', X), ctl = new AbortController();
+    flying.set(key, ctl);
+    try {
+      let r = store ? await store.match(url) : null;
+      if (!r){
+        r = await fetch(url, { mode: 'cors', credentials: 'omit', signal: ctl.signal });
+        if (r.status === 404 || r.status === 204){ skip.set(key, Infinity); return; }      // (no such tile: do not ask again)
+        if (!r.ok) throw new Error('tile ' + r.status);
+        if (store){ store.put(url, r.clone()).catch(() => {}); if (++puts % 300 === 0) trim(); }
+      }
+      const blob = await r.blob();
+      const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).catch(() => createImageBitmap(blob));
+      place(i, X, Y, key, bmp); bmp.close(); wins++; fails = 0;
+    } catch (e){
+      if (e.name !== 'AbortError'){
+        skip.set(key, performance.now() + 30000); fails++;
+        if ((!wins && fails >= 6) || fails >= 40){ dead = true; for (const c of flying.values()) c.abort(); queue = []; settled = false; }   // not reachable (or not allowed from here): do without
+      }
+    } finally { flying.delete(key); pump(); }
+  }
+  async function trim(){                                     // the device keeps the tiles it has fetched, up to about 5,000 (some 100 MB)
+    try { const k = await store.keys(); for (let i = 0; i < k.length - 5000; i++) store.delete(k[i]); } catch (e){}
+  }
+  function pump(){ while (!dead && queue.length && flying.size < 8){ const q = queue.shift(); if (wanted(q[3]) && !flying.has(q[3])) load(q[0], q[1], q[2], q[3]); } }
+  let seenAt = '';
+  function update(v){
+    if (dead || focus === 'moon') return;
+    const sig = v.cam.join() + v.vr.join() + v.vu.join();
+    if (sig === seenAt) return;
+    seenAt = sig;
+    // the spot looked at: the middle of the screen or, when that is sky, the ground under the eye
+    const at = d => { const n = norm([d[0], d[1]*EYJ*EYJ, d[2]]); return [Math.atan2(n[0], n[2])/(2*Math.PI) + 0.5, 0.5 - Math.asin(Math.max(-1, Math.min(1, n[1])))/Math.PI]; };
+    const h = hitBody(rayAt(0, 0, v)), dir = h ? h.dir : norm(v.cam), [u, vv] = at(dir);
+    const fpix = len(sub(dir, v.cam))*CSS_PIX/DPR;           // ground covered by one pixel of the sharpest picture the screen can show
+    const act = Math.max(0, Math.min(NL, Math.ceil(Math.log2(Math.PI/(T*2**Z0)/(fpix*BIAS))) + 1));
+    let moved = false; active = act; fu = u; fv = vv;
+    for (let i = 0; i < active; i++){
+      const L = lev[i], nx = L.nx, ny = nx/2;
+      const x0 = ((Math.round(u*nx - NX/2) % nx) + nx) % nx, y0 = Math.min(Math.max(Math.round(vv*ny - NY/2), 0), ny - NY);
+      if (x0 === L.x0 && y0 === L.y0) continue;
+      L.x0 = x0; L.y0 = y0; win[i*3] = x0; win[i*3 + 1] = y0; moved = true;
+      for (let j = 0; j < NY; j++) for (let k = 0; k < NX; k++){
+        const X = (x0 + k) % nx, Y = y0 + j, slot = (X % NX) + (Y % NY)*NX, key = KEY(i, X, Y);
+        if (L.key[slot] !== key){ L.key[slot] = key; L.ok[slot] = 0; L.stale = true; }
+      }
+    }
+    if (moved){ flush(); for (const [key, ctl] of flying) if (!wanted(key)) ctl.abort(); }
+    // Only tiles that can be seen are fetched: the ground under a grid of points across the screen, and the tiles
+    // round each. (A coarse level's window is far wider than the screen; most of it is never looked at.)
+    const pts = [], W2 = innerWidth/2, H2 = innerHeight/2;
+    for (let a = -4; a <= 4; a++) for (let b = -2; b <= 2; b++){ const g = hitBody(rayAt(b/2*W2, a/4*H2, v)); if (g) pts.push(at(g.dir)); }
+    if (!pts.length) pts.push([u, vv]);
+    const now = performance.now(); queue = [];
+    for (let i = 0; i < active; i++){                        // coarse levels first; within a level, nearest the middle first
+      const L = lev[i], nx = L.nx, ny = nx/2, need = new Map();
+      for (const [pu, pv] of pts){
+        const tx = Math.floor(pu*nx), ty = Math.floor(pv*ny);
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++){
+          const X = ((tx + dx) % nx + nx) % nx, Y = ty + dy, k = ((X - L.x0) % nx + nx) % nx, j = Y - L.y0;
+          if (k >= NX || j < 0 || j >= NY) continue;
+          const key = KEY(i, X, Y);
+          if (need.has(key) || L.ok[(X % NX) + (Y % NY)*NX] || flying.has(key) || (skip.get(key) || 0) > now) continue;
+          need.set(key, [i, X, Y, key, (k + 0.5 - NX/2)**2 + (j + 0.5 - NY/2)**2]);
+        }
+      }
+      queue.push(...[...need.values()].sort((p, q) => p[4] - q[4]));
+    }
+    pump();
+  }
+  const state = () => ({ levels: active, have: lev.map(L => L.ok.reduce((a, b) => a + (b ? 1 : 0), 0)), flying: flying.size, queued: queue.length, wins, fails, dead, nx: NX, ny: NY, at: [fu, fv] });
+  return { on: true, get levels(){ return dead ? 0 : NL; }, NX, NY, win, w: Math.log2(Math.PI/(T*2**Z0)/BIAS), update, state };
+})();
+
+if (/[?&]detailinfo=1\b/.test(location.search)){             // (for trying it out: what the detail is doing, in a corner)
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;left:10px;top:calc(10px + env(safe-area-inset-top));font:12px/1.35 ui-monospace,Menlo,monospace;color:#fff;text-shadow:0 0 3px #000;pointer-events:none;z-index:5;white-space:pre';
+  document.body.appendChild(d);
+  setInterval(() => {
+    const t = DETAIL.state();
+    d.textContent = !t ? 'detail: off, or not possible on this device' :
+      'detail: ' + (t.dead ? 'GAVE UP (tile server not reachable from here)' : 'on') + '\nlevels wanted ' + t.levels + ' of 9, window ' + t.nx + 'x' + t.ny +
+      '\ntiles arrived ' + t.wins + ', waiting ' + (t.flying + t.queued) + ', failed ' + t.fails;
+  }, 700);
+}
+
 function uniforms(v, w, h, pix, mode){
   gl.useProgram(P); gl.bindVertexArray(quadVAO);
+  gl.uniform4f(U.uTile, focus === 'moon' ? 0 : DETAIL.levels, DETAIL.NX, DETAIL.NY, DETAIL.w); gl.uniform3fv(U.uTileWin, DETAIL.win);
   gl.uniform1i(U.uMode, mode);
   gl.uniform2f(U.uRes, w, h); gl.uniform1f(U.uPix, pix);
   gl.uniform3fv(U.uCam, v.cam); gl.uniform3fv(U.uVR, v.vr); gl.uniform3fv(U.uVU, v.vu); gl.uniform3fv(U.uVB, v.vb);
@@ -2186,6 +2409,7 @@ function draw(s, now, still){
   quality = still !== false;
   S = astro(nowMs()); S.wx = weather(nowMs());
   const v = view();
+  DETAIL.update(v);
   S.glare = glareSources(S.sun, S.sunRad, S.Esun, v);
   const mrel = sub(S.moon, v.cam), md = len(mrel), mAng = Math.asin(Math.min(1, RMOON_J/md));
   if (!moonHiState && (focus === 'moon' || mAng > 1.5*D2R || (flight && flight.cross && flight.body === 'moon'))) wantMoonHi();
@@ -2561,7 +2785,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(()=>{}); } catch(e){} }
 window.__astroTest = ms => { const a = astro(ms); const ll = v => { const l = len(v); return [Math.atan2(v[0], v[2])/D2R, Math.asin(v[1]/l)/D2R, l]; }; const J = a.J2Wr; return { sun: ll(a.sun), moon: ll(a.moon), pl: a.planets.map(p => [p.mag.toFixed(2), (Math.atan2(p.dir[1],p.dir[0])/D2R+360)%360, Math.asin(p.dir[2])/D2R]) }; };
-window.__earth = { get alt(){return alt;}, set alt(v){alt=v; touch();}, get pitch(){return pitch;}, set pitch(v){pitch=v; touch();}, get tiltNow(){ return tiltNow(); }, get pitchMax(){ return pitchMax(); },
+window.__earth = { get detail(){ return DETAIL.state(); }, get alt(){return alt;}, set alt(v){alt=v; touch();}, get pitch(){return pitch;}, set pitch(v){pitch=v; touch();}, get tiltNow(){ return tiltNow(); }, get pitchMax(){ return pitchMax(); },
   twist(a){ rotateCam(R[2], a); touch(); }, zoom(f){ setAlt(alt*f); touch(); }, tilt(d){ tiltBy(d); touch(); },
   faceDirOff(d, deg){ const b = norm(d); const ax = norm(cross(b,[0,1,0])); this.faceDir(rot(b, ax, deg*D2R)); },
   faceDir(d){ R = northUp(norm(d)); touch(); },

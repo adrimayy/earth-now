@@ -67,6 +67,19 @@ To stop the job: Actions tab → clouds → ⋯ → Disable workflow.
 
 The aurora's strength follows NOAA's planetary K index when it can be fetched; otherwise an ordinary quiet night is shown.
 
+## Ground detail (being tried out)
+
+The ground picture built into the app has 5 km to a pixel. A 20/20 eye resolves about one sixtieth of a degree, which from the space station's height is some 115 m, so below about 17,000 km the app is blurrier than the eye.
+
+Opening the app once with `?detail=1` at the end of its address turns on streamed ground detail (`?detail=0` turns it off again; the choice is remembered on that device). Adding `&detailinfo=1` shows in a corner what it is doing.
+
+- **What is fetched.** Tiles of [Sentinel-2 cloudless](https://s2maps.eu) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024), straight from EOX's public tile server, for the spot being looked at. They are kept as nine pictures, each twice as sharp as the last and half as wide, from 5 km down to 19 m a pixel. Only tiles that can be seen are fetched, coarse ones first and nearest the middle first, and fetches are dropped the moment the view moves on. The device keeps up to about 5,000 of them for next time.
+- **How it is used.** The photographs are a cloud-free patchwork of one year's clear days, coloured for display. So the app does not show them as they are: it takes how each spot differs from the 5 km average round it and lays that over its own picture, which keeps the season, the calibrated brightness and an unbroken join with the view from afar. Lighting, haze, clouds and the eye model then apply as always. Near a coast the same comparison sharpens the shoreline.
+- **What it does not do.** No detail on the open sea (it is not photographed). The Sun's shading as it was at about 10:30 in the morning is baked into the photographs and stays. Probably nothing north of about 84° N or over most of Antarctica, where the satellite does not photograph (not yet checked).
+- **When it cannot.** With no connection, a tile server that does not answer, or a device without room for it, the app shows what it always has.
+
+The newest edition of the imagery is free for non-commercial use with attribution; the app shows the credit line for a few seconds when the first tile arrives.
+
 ## Where the data comes from
 
 - Earth by day, by month, at night, its heights and stored clouds: NASA Blue Marble and Black Marble.
