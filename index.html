@@ -551,20 +551,28 @@ vec4 tileLevel(vec2 uv, int i){
   float inside = smoothstep(0.03, 0.5, min(e.x, e.y));
   if (inside <= 0.0) return vec4(0.0);
   vec3 tc = vec3(t/uTile.yz, float(i));
-  float ok = textureLod(tTileOK, tc, 0.0).r;                // (falls away toward a tile that has not arrived)
+  // (Read between tiles, 'arrived' is 1 inside a tile whose neighbours are there too, and falls to one half at the
+  // edge of a tile whose neighbour is not. A tile is used right up to that edge, bar its last two pixels, where the
+  // colour read would mix in whatever the missing neighbour's place holds.)
+  float ok = textureLod(tTileOK, tc, 0.0).r;
   if (ok <= 0.5) return vec4(0.0);
-  return vec4(textureLod(tTile, tc, 0.0).rgb, inside*smoothstep(0.5, 0.98, ok));
+  return vec4(textureLod(tTile, tc, 0.0).rgb, inside*smoothstep(0.5, 0.508, ok));
 }
 // The sharpest detail there is at uv for a pixel that covers fpix radians of ground: colour, and how much of it was found.
 vec4 tileFine(vec2 uv, float fpix){
   float lf = min(uTile.w - log2(fpix), uTile.x - 1.0);      // the level whose pixels are the size of this one
   if (lf <= -1.0) return vec4(0.0);
   int i1 = int(ceil(lf));
-  float f = 1.0 - (float(i1) - lf);                         // (the sharper of the two levels comes in gradually)
+  float f = smoothstep(0.2, 0.7, 1.0 - (float(i1) - lf));   // (the sharper of the two levels comes in gradually - and is not fetched before it shows)
   vec3 col = vec3(0.0); float rem = 1.0, got = 0.0;
-  for (int k = 0; k < 5; k++){                              // what a level cannot give, the next coarser one does
-    int i = i1 - k;
-    if (i < 0 || rem < 0.02) break;
+  int nl = int(uTile.x);
+  // What a level cannot give, another does: the one before it; failing that the one after (sharper than this pixel
+  // needs - it is what was fetched when the picture is drawn coarser than the screen, as it is while moving); then
+  // the coarser ones.
+  for (int k = 0; k < 6; k++){
+    if (rem < 0.02) break;
+    int i = k == 2 ? i1 + 1 : (k < 2 ? i1 - k : i1 + 1 - k);
+    if (i < 0 || i >= nl) continue;
     vec4 c = tileLevel(uv, i);
     float w = c.a*(k == 0 ? f : 1.0);
     col += rem*w*c.rgb; got += rem*w; rem *= 1.0 - w;
@@ -590,7 +598,7 @@ vec4 tileRef(vec2 uv){
     c = 0.25*(textureLod(tTile, tc + vec3(d.x, d.y, 0.0), 0.0).rgb + textureLod(tTile, tc + vec3(-d.x, d.y, 0.0), 0.0).rgb
             + textureLod(tTile, tc + vec3(d.x, -d.y, 0.0), 0.0).rgb + textureLod(tTile, tc + vec3(-d.x, -d.y, 0.0), 0.0).rgb);
   }
-  return vec4(c, inside*smoothstep(0.5, 0.98, ok));
+  return vec4(c, inside*smoothstep(0.5, 0.508, ok));
 }
 
 void main(){
@@ -1301,11 +1309,13 @@ const big = !lowMem && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 8192 && (navigato
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault();
   try { localStorage.setItem('earthLowMem', '1'); } catch(_){}
   setTimeout(() => location.reload(), 300); });
+const texOn = {};                                         // the picture each unit holds (freed when a sharper one replaces it)
 function loadTex(unit, url, uname, gray, maxW){
   return new Promise((res, rej) => {
     const img = new Image();
-    img.onload = () => {
+    const done = () => {
       const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+      if (texOn[unit]) gl.deleteTexture(texOn[unit]); texOn[unit] = t;
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       let src = img;
       if (maxW && img.width > maxW){                        // lighter copy for phones short of graphics memory
@@ -1320,7 +1330,7 @@ function loadTex(unit, url, uname, gray, maxW){
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, src.height - 1, gl.RGB, gl.UNSIGNED_BYTE, row);
       }
       if (uname === 'tTopo'){ gl.useProgram(P); gl.uniform1f(U.uTexR, src.width/(2*Math.PI)); }
-      if (uname === 'tCloud' || uname === 'tWater') keepSmall(uname, img);
+      if (uname === 'tWater' || (uname === 'tCloud' && !liveTex)) keepSmall(uname, img);   // (once today's clouds are in, they place the storms)
       if (uname === 'tCloud' || uname === 'tWater' || uname === 'tTopo') rawImgs[uname] = img;
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -1330,7 +1340,8 @@ function loadTex(unit, url, uname, gray, maxW){
       if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
       gl.useProgram(P); gl.uniform1i(U[uname], unit); res();
     };
-    img.onerror = rej; img.src = url;
+    img.src = url;
+    img.decode().then(done, rej);                           // (decoded away from the page's own thread, so a big picture does not stall it)
   });
 }
 
@@ -2069,10 +2080,11 @@ const DETAIL = (() => {
   const lev = [];
   for (let i = 0; i < NL; i++){ lev.push({ x0: -1, y0: -1, nx: 2**(Z0 + i + 1), key: new Float64Array(NX*NY).fill(-1), ok: new Uint8Array(NX*NY), stale: false }); win[i*3 + 2] = lev[i].nx; }
   const KEY = (i, X, Y) => (i*8192 + Y)*16384 + X;          // one number per tile
+  const wLev = Math.log2(Math.PI/(T*2**Z0)/BIAS), NONE = 0.3, FULL = 0.7;   // the level whose pixels are one radian wide (as a number); a sharper level is fetched once the view is this far past the one before, and has replaced it by here (the shader's tileFine has the same two numbers)
   const flying = new Map(), skip = new Map();               // being fetched; not to be asked for again (yet)
-  let active = 0, queue = [], wins = 0, fails = 0, dead = false, lastKick = 0, puts = 0, store = null, credited = false, fu = 0, fv = 0;
+  let queue = [], wins = 0, fails = 0, dead = false, lastKick = 0, puts = 0, store = null, credited = false, fu = 0, fv = 0;
   if (window.caches) caches.open('earth-tiles').then(c => { store = c; }).catch(() => {});
-  const wanted = key => { const X = key % 16384, r = Math.floor(key/16384), Y = r % 8192, i = Math.floor(r/8192); return i < active && lev[i].key[(X % NX) + (Y % NY)*NX] === key; };
+  const wanted = key => { const X = key % 16384, r = Math.floor(key/16384), Y = r % 8192, i = Math.floor(r/8192); return lev[i].key[(X % NX) + (Y % NY)*NX] === key; };
   function credit(){
     if (credited) return; credited = true;
     const d = document.createElement('div'); d.textContent = CREDIT;
@@ -2117,54 +2129,118 @@ const DETAIL = (() => {
   async function trim(){                                     // the device keeps the tiles it has fetched, up to about 5,000 (some 100 MB)
     try { const k = await store.keys(); for (let i = 0; i < k.length - 5000; i++) store.delete(k[i]); } catch (e){}
   }
-  function pump(){ while (!dead && queue.length && flying.size < 8){ const q = queue.shift(); if (wanted(q[3]) && !flying.has(q[3])) load(q[0], q[1], q[2], q[3]); } }
-  let seenAt = '';
+  function pump(){ while (!dead && queue.length && flying.size < 16){ const q = queue.shift(); if (wanted(q[3]) && !flying.has(q[3])) load(q[0], q[1], q[2], q[3]); } }
+  // Which tiles a view needs. The shader shows each spot of ground from the level whose pixels match that spot's
+  // pixels on the screen (level i1 below, coming in gradually over the one before it), so that is what is fetched:
+  // for a grid of points across the screen, the tiles of those one or two levels over that point's share of the
+  // screen. Besides those only two more are worth their download: the 5 km level (the colour reference), and one
+  // level eight times coarser than the view, a few tiles that arrive at once and stand in while the sharp ones
+  // load or the view moves on. (The first version fetched every level, each with a ring of spare tiles: three
+  // times the downloads for the same picture.)
+  let seenAt = '', lastV = null, lastFp = 0, holdTill = 0, again = 0, needN = 0, topNow = -1;
+  const wrapU = d => d - Math.round(d);
   function update(v){
     if (dead || focus === 'moon') return;
     const sig = v.cam.join() + v.vr.join() + v.vu.join();
     if (sig === seenAt) return;
-    seenAt = sig;
-    // the spot looked at: the middle of the screen or, when that is sky, the ground under the eye
+    seenAt = sig; lastV = v;
+    const now = performance.now();
     const at = d => { const n = norm([d[0], d[1]*EYJ*EYJ, d[2]]); return [Math.atan2(n[0], n[2])/(2*Math.PI) + 0.5, 0.5 - Math.asin(Math.max(-1, Math.min(1, n[1])))/Math.PI]; };
+    // the spot looked at: the middle of the screen or, when that is sky, the ground under the eye
     const h = hitBody(rayAt(0, 0, v)), dir = h ? h.dir : norm(v.cam), [u, vv] = at(dir);
-    const fpix = len(sub(dir, v.cam))*CSS_PIX/DPR;           // ground covered by one pixel of the sharpest picture the screen can show
-    const act = Math.max(0, Math.min(NL, Math.ceil(Math.log2(Math.PI/(T*2**Z0)/(fpix*BIAS))) + 1));
-    let moved = false; active = act; fu = u; fv = vv;
-    for (let i = 0; i < active; i++){
+    fu = u; fv = vv;
+    // While the view is zooming, every moment wants a different level: fetch only the stand-ins until it rests.
+    const fp0 = len(sub(dir, v.cam));
+    if (lastFp && Math.abs(Math.log2(fp0/lastFp)) > 0.012) holdTill = now + 140;
+    lastFp = fp0;
+    const hold = now < holdTill;
+    if (hold){ clearTimeout(again); again = setTimeout(() => { if (lastV){ seenAt = ''; update(lastV); } }, 160); }
+    // the grid of points (a little wider than the screen, so that a small move finds its tiles already there)
+    const W2 = innerWidth/2, H2 = innerHeight/2, step = Math.max(40, Math.min(innerWidth, innerHeight)/6), M = 1.1;
+    const gx = Math.max(2, Math.ceil(M*W2/step)), gy = Math.max(2, Math.ceil(M*H2/step)), cols = 2*gx + 1, rows = 2*gy + 1;
+    const G = new Array(cols*rows).fill(null);
+    for (let a = 0; a < rows; a++) for (let b = 0; b < cols; b++){
+      const g = hitBody(rayAt((b - gx)/gx*M*W2, (a - gy)/gy*M*H2, v)); if (!g) continue;
+      const fp = len(sub(g.dir, v.cam))*CSS_PIX/DPR/Math.sqrt(Math.max(g.graze, 0.06));   // ground covered by one pixel there, as the shader reckons it
+      const lf = Math.min(wLev - Math.log2(fp), NL - 1);
+      if (lf <= -1) continue;                                // (seen from so far that the app's own picture is as sharp)
+      const q = at(g.dir);
+      G[a*cols + b] = { u: q[0], v: q[1], lf, r: ((b - gx)/gx)**2 + ((a - gy)/gy)**2 };
+    }
+    const need = [];                                         // per level: tile -> [level, X, Y, key, order, X counted from the spot looked at without wrapping]
+    for (let i = 0; i < NL; i++) need.push(new Map());
+    const add = (i, rx, Y, o) => {
+      const nx = lev[i].nx, X = ((rx % nx) + nx) % nx, key = KEY(i, X, Y), was = need[i].get(key);
+      if (!was) need[i].set(key, [i, X, Y, key, o, rx]); else if (o < was[4]) was[4] = o;
+    };
+    const want = (i, s, e, pad, cls) => {
+      const nx = lev[i].nx, ny = nx/2, cx = Math.floor(u*nx);
+      let xa = Math.floor((s.u + e[0])*nx - pad), xb = Math.floor((s.u + e[1])*nx + pad), ya = Math.floor((s.v + e[2])*ny - pad), yb = Math.floor((s.v + e[3])*ny + pad);
+      if (xb - xa > 6){ const m = Math.floor(s.u*nx); xa = m - 3; xb = m + 3; }   // (near a pole a point's share spans many longitudes)
+      if (yb - ya > 6){ const m = Math.floor(s.v*ny); ya = m - 3; yb = m + 3; }
+      ya = Math.max(0, ya); yb = Math.min(ny - 1, yb);
+      for (let Y = ya; Y <= yb; Y++) for (let x = xa; x <= xb; x++)
+        add(i, cx + ((x - cx + nx/2) % nx + nx) % nx - nx/2, Y, cls*100 + s.r);   // (counted the short way round from the spot looked at)
+    };
+    let top = -1;
+    for (let a = 0; a < rows; a++) for (let b = 0; b < cols; b++){
+      const s = G[a*cols + b]; if (!s) continue;
+      const e = [0, 0, 0, 0];                                // this point's share of the screen, on the map: half way to each neighbour
+      for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++){
+        if (!da && !db) continue;
+        const pick = (aa, bb) => aa >= 0 && aa < rows && bb >= 0 && bb < cols ? G[aa*cols + bb] : null;
+        let q = pick(a + da, b + db), sg = 0.5;
+        if (!q){ q = pick(a - da, b - db); sg = -0.5; }      // (no ground that way: as far as on the other side)
+        if (!q) continue;
+        const du = wrapU(q.u - s.u)*sg, dv = (q.v - s.v)*sg;
+        if (du < e[0]) e[0] = du; if (du > e[1]) e[1] = du; if (dv < e[2]) e[2] = dv; if (dv > e[3]) e[3] = dv;
+      }
+      const i1 = Math.max(0, Math.ceil(s.lf)), f = 1 - (i1 - s.lf);
+      const hi = f > NONE ? i1 : i1 - 1; if (hi > top) top = hi;
+      want(0, s, e, 0, 0);
+      if (i1 - 3 >= 1) want(i1 - 3, s, e, 0.5, 1);
+      if (!hold){
+        if (i1 >= 1 && f < FULL) want(i1 - 1, s, e, 0, 2);
+        if (f > NONE) want(i1, s, e, 0, 3);
+      }
+    }
+    // Each level's window goes where its tiles are (in a tilted view the sharpest are wanted at the bottom of the
+    // screen, not the middle): round all of them if it can hold them, and if not, round their middle. Where a level
+    // cannot show a tile - outside its window, or in the window's outermost row, which fades out - the tile of the
+    // level below that covers the same ground is fetched instead, so that what shows there is half as sharp, not an
+    // eighth.
+    let moved = false; topNow = top; needN = 0; queue = [];
+    for (let i = NL - 1; i >= 0; i--){
+      if (!need[i].size) continue;
       const L = lev[i], nx = L.nx, ny = nx/2;
-      const x0 = ((Math.round(u*nx - NX/2) % nx) + nx) % nx, y0 = Math.min(Math.max(Math.round(vv*ny - NY/2), 0), ny - NY);
-      if (x0 === L.x0 && y0 === L.y0) continue;
-      L.x0 = x0; L.y0 = y0; win[i*3] = x0; win[i*3 + 1] = y0; moved = true;
-      for (let j = 0; j < NY; j++) for (let k = 0; k < NX; k++){
-        const X = (x0 + k) % nx, Y = y0 + j, slot = (X % NX) + (Y % NY)*NX, key = KEY(i, X, Y);
-        if (L.key[slot] !== key){ L.key[slot] = key; L.ok[slot] = 0; L.stale = true; }
+      let xa = 1e9, xb = -1e9, ya = 1e9, yb = -1e9, sx = 0, sy = 0;
+      for (const q of need[i].values()){ if (q[5] < xa) xa = q[5]; if (q[5] > xb) xb = q[5]; if (q[2] < ya) ya = q[2]; if (q[2] > yb) yb = q[2]; sx += q[5] + 0.5; sy += q[2] + 0.5; }
+      const mx = xb - xa + 1 <= NX ? (xa + xb + 1)/2 : sx/need[i].size, my = yb - ya + 1 <= NY ? (ya + yb + 1)/2 : sy/need[i].size;
+      const x0 = ((Math.round(mx - NX/2) % nx) + nx) % nx, y0 = Math.min(Math.max(Math.round(my - NY/2), 0), ny - NY);
+      if (x0 !== L.x0 || y0 !== L.y0){
+        L.x0 = x0; L.y0 = y0; win[i*3] = x0; win[i*3 + 1] = y0; moved = true;
+        for (let j = 0; j < NY; j++) for (let k = 0; k < NX; k++){
+          const X = (x0 + k) % nx, Y = y0 + j, slot = (X % NX) + (Y % NY)*NX, key = KEY(i, X, Y);
+          if (L.key[slot] !== key){ L.key[slot] = key; L.ok[slot] = 0; L.stale = true; }
+        }
+      }
+      for (const q of need[i].values()){
+        const k = ((q[1] - x0) % nx + nx) % nx, j = q[2] - y0, out = k >= NX || j < 0 || j >= NY;
+        const rim = !out && (k === 0 || k === NX - 1 || (j === 0 && y0 > 0) || (j === NY - 1 && y0 < ny - NY));
+        if ((out || rim) && i > 0) add(i - 1, Math.floor(q[5]/2), q[2] >> 1, Math.min(q[4], 200 + q[4] % 100));
+        if (out) continue;
+        needN++;
+        if (L.ok[(q[1] % NX) + (q[2] % NY)*NX] || flying.has(q[3]) || (skip.get(q[3]) || 0) > now) continue;
+        queue.push(q);                                       // what is missing
       }
     }
     if (moved){ flush(); for (const [key, ctl] of flying) if (!wanted(key)) ctl.abort(); }
-    // Only tiles that can be seen are fetched: the ground under a grid of points across the screen, and the tiles
-    // round each. (A coarse level's window is far wider than the screen; most of it is never looked at.)
-    const pts = [], W2 = innerWidth/2, H2 = innerHeight/2;
-    for (let a = -4; a <= 4; a++) for (let b = -2; b <= 2; b++){ const g = hitBody(rayAt(b/2*W2, a/4*H2, v)); if (g) pts.push(at(g.dir)); }
-    if (!pts.length) pts.push([u, vv]);
-    const now = performance.now(); queue = [];
-    for (let i = 0; i < active; i++){                        // coarse levels first; within a level, nearest the middle first
-      const L = lev[i], nx = L.nx, ny = nx/2, need = new Map();
-      for (const [pu, pv] of pts){
-        const tx = Math.floor(pu*nx), ty = Math.floor(pv*ny);
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++){
-          const X = ((tx + dx) % nx + nx) % nx, Y = ty + dy, k = ((X - L.x0) % nx + nx) % nx, j = Y - L.y0;
-          if (k >= NX || j < 0 || j >= NY) continue;
-          const key = KEY(i, X, Y);
-          if (need.has(key) || L.ok[(X % NX) + (Y % NY)*NX] || flying.has(key) || (skip.get(key) || 0) > now) continue;
-          need.set(key, [i, X, Y, key, (k + 0.5 - NX/2)**2 + (j + 0.5 - NY/2)**2]);
-        }
-      }
-      queue.push(...[...need.values()].sort((p, q) => p[4] - q[4]));
-    }
+    // in order: the reference, the stand-ins, then the sharp levels; within each, the middle of the screen first
+    queue.sort((p, q) => p[4] - q[4]);
     pump();
   }
-  const state = () => ({ levels: active, have: lev.map(L => L.ok.reduce((a, b) => a + (b ? 1 : 0), 0)), flying: flying.size, queued: queue.length, wins, fails, dead, nx: NX, ny: NY, at: [fu, fv] });
-  return { on: true, get levels(){ return dead ? 0 : NL; }, NX, NY, win, w: Math.log2(Math.PI/(T*2**Z0)/BIAS), update, state };
+  const state = () => ({ need: needN, levels: topNow + 1, have: lev.map(L => L.ok.reduce((a, b) => a + (b ? 1 : 0), 0)), flying: flying.size, queued: queue.length, wins, fails, dead, nx: NX, ny: NY, at: [fu, fv] });
+  return { on: true, get levels(){ return dead ? 0 : NL; }, NX, NY, win, w: wLev, update, state };
 })();
 
 if (/[?&]detailinfo=1\b/.test(location.search)){             // (for trying it out: what the detail is doing, in a corner)
@@ -2515,19 +2591,32 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 
+// The first picture comes from a small starter set (2.7 MB in all, against 12 MB): seen whole, the Earth is a few
+// hundred pixels across and the starter pictures are as sharp as the screen. The full pictures follow in the
+// background, one at a time, each replacing its starter as it arrives.
 const K = big ? '8k' : '4k';
+let fullTex = false;
 Promise.all([
-  loadTex(0, `tex/day${K}.jpg`, 'tDay', false),
-  loadTex(1, `tex/lights${K}.jpg`, 'tLights', true),
-  loadTex(2, 'tex/dem8k.png', 'tTopo', true, big ? 0 : 4096),
+  loadTex(0, 'tex/day2k.jpg', 'tDay', false),
+  loadTex(1, 'tex/lights2k.jpg', 'tLights', true),
+  loadTex(2, 'tex/dem2k.png', 'tTopo', true),
   loadTex(11, 'tex/rug.png', 'tRug', true),
   loadTex(3, 'tex/water.png', 'tWater', true),
-  loadTex(4, 'tex/moon.jpg', 'tMoon', true),
+  loadTex(4, 'tex/moon1k.jpg', 'tMoon', true),
   loadTex(5, 'tex/milkyway.png', 'tMW', true),
-  loadTex(8, 'tex/clouds.jpg', 'tCloud', true),
+  loadTex(8, 'tex/clouds2k.jpg', 'tCloud', true),
   loadTex(9, 'tex/seasons.jpg', 'tSeason', false),
   fetch('tex/stars.txt').then(r => r.text()).then(t => { const s = atob(t.trim()), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); buildStars(u.buffer); }),
-]).then(() => requestAnimationFrame(frame));
+]).then(() => { requestAnimationFrame(frame); setTimeout(loadFull, 100); });
+async function loadFull(){
+  for (const [unit, url, name, gray, maxW] of [[0, `tex/day${K}.jpg`, 'tDay', false], [2, 'tex/dem8k.png', 'tTopo', true, big ? 0 : 4096],
+       [1, `tex/lights${K}.jpg`, 'tLights', true], [8, 'tex/clouds.jpg', 'tCloud', true], [4, 'tex/moon.jpg', 'tMoon', true]]){
+    if (unit === 4 && moonHiState) continue;               // (the Moon's sharp picture is already on its way)
+    try { await loadTex(unit, url, name, gray, maxW); if (unit === 4 && moonHiState) wantMoonHiAgain(); touch(); } catch(e){}
+    await pause();
+  }
+  fullTex = true;
+}
 
 /* ------------------------------------------------------------------ the Moon up close */
 // The Moon's relief (NASA LOLA elevation) and a sharper colour map (NASA LROC) are only fetched when the Moon is
@@ -2561,6 +2650,7 @@ async function loadKp(){
 }
 setTimeout(loadKp, 3000); setInterval(loadKp, 30*60e3);
 let moonHiState = 0, moonHiT0 = 0;                                            // 0: not asked for, 1: loading, 2: in use
+function wantMoonHiAgain(){ if (moonHiState === 2) loadTex(4, 'tex/moon4k.jpg', 'tMoon', false).catch(() => {}); }
 function wantMoonHi(){
   if (moonHiState) return; moonHiState = 1;
   Promise.all([loadTex(12, 'tex/moonh.png', 'tMoonH', true), loadTex(13, 'tex/moonb.png', 'tMoonB', true)])
@@ -2777,7 +2867,7 @@ async function loadLive(){
       } catch(e){}
     }
     if (!resp || t <= liveTime) return;
-    if (!(rawImgs.tCloud && rawImgs.tWater && rawImgs.tTopo)){ setTimeout(loadLive, 3000); return; }   // (the stored maps are needed to read it)
+    if (!(fullTex && rawImgs.tCloud && rawImgs.tWater && rawImgs.tTopo)){ setTimeout(loadLive, 3000); return; }   // (the stored maps are needed to read it)
     const bmp = await createImageBitmap(await resp.blob());
     const LW = lowMem ? 2048 : 4096, LH = LW/2;
     const a = { W: LW, H: LH, w2: 2048, h2: 1024 };
@@ -2789,7 +2879,7 @@ async function loadLive(){
     if (!credited){ credited = true; showCredit(); }
   } catch(e){}
 }
-setTimeout(loadLive, 1500); setInterval(loadLive, 30*60e3);
+setTimeout(loadLive, 200); setInterval(loadLive, 30*60e3);   // (today's clouds are asked for at once)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadLive(); });   // (a phone pauses the timer while the app is away: look again on coming back)
 { // a placeholder so the sampler is always valid
   const tx = gl.createTexture(); gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, tx);
