@@ -56,7 +56,7 @@ uniform sampler2D tDay, tLights, tTopo, tRug, tWater, tMoon, tMW, tCloud, tSeaso
 // Ground detail (optional, streamed): satellite photographs of the ground, 5 km down to 19 m a pixel, kept as a
 // stack of pictures round the spot being looked at - each level twice as sharp as the one before and half as wide.
 uniform highp sampler2DArray tTile, tTileOK;              // the levels; and which of their tiles have arrived
-uniform vec3 uTileWin[9];                                  // per level: the window's first tile (x, y), tiles round the world
+uniform vec3 uTileWin[10];                                  // per level: the window's first tile (x, y), tiles round the world
 uniform vec4 uTile;                                        // levels in use (0: none), tiles across a window, tiles down, log2(level 0's pixel in radians / sharpness bias)
 uniform vec3 uEcl;                   // north pole of the plane of the planets (ecliptic)
 uniform float uKp;                   // how disturbed Earth's magnetic field is right now (0 calm .. 9 great storm)
@@ -660,22 +660,35 @@ void main(){
   vec3 tex = pow(textureGrad(tDay, uv, dx, dy).rgb, vec3(2.2));
   tex = max(tex + mix(seasonD(uv, uMonth.x), seasonD(uv, uMonth.y), uMonth.z), 0.0);
   // Ground detail. The photographs are a cloud-free patchwork of one year's clear days, coloured for display: they do
-  // not give this month's colours or a calibrated brightness. So they are used for what they add - how each spot
-  // differs from the average of the ground round it - and that is laid over the app's own picture, which keeps the
-  // season, the calibration below and an unbroken join with the view from afar.
+  // not give this month's colours or a calibrated brightness. The app's own picture does, but only as the average over
+  // each 5 km. So the photographs are read at that same 5 km too, and the two averages compared: that gives how much
+  // brighter, and how differently tinted, the app's picture is round this spot - and the photograph's own colour here
+  // is corrected by just that much. A pale roof in dark woods stays pale and grey; the woods keep the season; and the
+  // view from afar, where only the averages show, is unchanged.
+  // (The first version instead scaled the app's colour by how the photograph differed from its average, and had to cap
+  // that - which, on real photographs, turned every roof into a brighter patch of the green round it.)
+  vec3 texB = tex;                                            // the app's own picture here
+  float fineW = 0.0;                                          // how much of this pixel's colour comes from a photograph
   if (uTile.x > 0.5){
     vec4 dF = tileFine(uv, fp/sqrt(max(dot(n, -rd), 0.06)));
     if (dF.a > 0.0){
       vec4 dR = tileRef(uv);
       float w = dF.a*dR.a;
-      vec3 ratio = clamp((dF.rgb + 0.012)/(dR.rgb + 0.012), 0.3, 3.3);
-      // the shoreline, which the app's own map of the sea only knows to 10 km: near it, ground darker than its
-      // surroundings is water, brighter is land
-      float lr = lum(dF.rgb + 0.012)/lum(dR.rgb + 0.012);
-      water = clamp(water + 4.0*water*(1.0 - water)*w*clamp((1.0 - lr)*1.5, -1.0, 1.0), 0.0, 1.0);
-      // (land only: the open sea is not photographed, and near shore the photographs carry glints and seams the
-      // app's own sea, worked out from the light, should not inherit)
-      tex = min(tex*mix(vec3(1.0), ratio, w*(1.0 - water)), vec3(1.2));
+      float g1 = lum(tex + 0.012)/lum(dR.rgb + 0.012);
+      // (the tint is the season's - leaves, grass, soil - so it goes to what has colour; grey roofs and roads stay grey)
+      float hue = 1.0 - min(dF.r, min(dF.g, dF.b))/(max(dF.r, max(dF.g, dF.b)) + 0.004);
+      vec3 gain = clamp(g1, 0.4, 2.5)*mix(vec3(1.0), clamp((tex + 0.012)/(dR.rgb + 0.012)/g1, 0.75, 1.35), smoothstep(0.08, 0.3, hue));
+      vec3 fine = min(dF.rgb*gain, vec3(1.2));
+      // The shoreline, which the app's own map of the sea only knows to 10 km. Where that map is unsure, the photograph
+      // decides: water is dark and no greener or redder than it is blue; anything else is land. (When in doubt, land -
+      // it is then simply shown in the photograph's colours - for land taken as sea would glitter.)
+      float sea = (1.0 - smoothstep(0.012, 0.03, lum(dF.rgb)))*smoothstep(0.8, 1.1, dF.b/(max(dF.r, dF.g) + 0.002));
+      float unsure = smoothstep(0.02, 0.2, water)*smoothstep(0.02, 0.2, 1.0 - water);
+      water = mix(water, sea, w*unsure);
+      // (the open sea is not photographed, and keeps the colour the app works out from the light; inshore water takes
+      // the photograph's - shallows, silt - like the land beside it)
+      fineW = w*(1.0 - water*(1.0 - unsure));
+      tex = mix(tex, fine, fineW);
     }
   }
   float ice = water*smoothstep(0.12, 0.3, lum(tex));          // sea ice: bright, matte, no glint
@@ -684,7 +697,8 @@ void main(){
   // reflectances (forest ~0.03/0.05/0.02, Sahara ~0.46/0.37/0.27); snow and ice set to ~0.95.
   float tl = lum(tex);
   vec3 albedo = mix(vec3(tl), tex, mix(0.75, 1.1, smoothstep(0.04, 0.3, tl)))*mix(1.0, 0.7, smoothstep(0.1, 0.5, tl));
-  float snowy = smoothstep(0.86, 0.95, min(tex.r, min(tex.g, tex.b))/max(max(tex.r, tex.g), tex.b)*1.0)*smoothstep(0.35, 0.55, tl);
+  // (snow is told from the app's own picture, which has the season: in a photograph a pale roof or a beach would pass for it)
+  float snowy = smoothstep(0.86, 0.95, min(texB.r, min(texB.g, texB.b))/max(max(texB.r, texB.g), texB.b)*1.0)*smoothstep(0.35, 0.55, lum(texB))*mix(1.0, smoothstep(0.2, 0.45, tl), fineW);
   albedo = mix(albedo, vec3(0.90, 0.94, 0.96)*clamp(tl/0.6, 0.6, 1.0), snowy);
   albedo = mix(albedo, tex, water);                         // ocean colours were already set from optics
   albedo = mix(albedo, vec3(0.80, 0.84, 0.88)*clamp(lum(tex)/0.55, 0.5, 1.05), ice);
@@ -704,7 +718,7 @@ void main(){
   float detail = 1.0 - smoothstep(0.0002, 0.0009, fp);
   if (detail > 0.0){                                          // fine colour variation below the image's resolution
     float f0 = 1200.0, oct = clamp(log2(0.5/(fp*f0)), 0.0, 7.0);
-    albedo *= 1.0 + detail*(sfbm(n*f0, oct, 0.55) - 0.5)*mix(0.45, 0.08, water);
+    albedo *= 1.0 + detail*(1.0 - fineW)*(sfbm(n*f0, oct, 0.55) - 0.5)*mix(0.45, 0.08, water);   // (not over a photograph, which has the real thing)
   }
 
   // ---- direct sunlight at the ground: refraction, disc, extinction, eclipse, cloud shadow ----
@@ -2023,13 +2037,13 @@ function glareAt(px, py, c){                            // c: the small picture 
 // ---------------------------------------------------------------- ground detail: satellite photographs, streamed
 // Being tried out: off until the app has once been opened with ?detail=1 at the end of its address (?detail=0 turns
 // it off again; the choice is remembered on the device). The ground picture built into the app has 5 km to a
-// pixel, sharp enough for the eye only from above 17,000 km. Below that, tiles of Sentinel-2 photographs (19 m at
-// the finest used) are fetched for the spot being looked at and kept as nine pictures, each twice as sharp as the last and
+// pixel, sharp enough for the eye only from above 17,000 km. Below that, tiles of Sentinel-2 photographs (10 m at
+// the finest) are fetched for the spot being looked at and kept as ten pictures, each twice as sharp as the last and
 // half as wide (see tileLevel in the shader). Everything about them is optional: with no connection, a slow server or
 // a phone that cannot hold them, the app shows what it always has.
 const DETAIL = (() => {
   gl.useProgram(P); gl.uniform1i(U.tTile, 14); gl.uniform1i(U.tTileOK, 15);
-  const Z0 = 4, NL = 9, T = 256, BIAS = 1.25;               // level 0 is map zoom 4 - 5 km a pixel, the very grid of the app's own ground picture - and the last is zoom 12, 19 m; a tile is 256 pixels; BIAS: screen pixels per photo pixel
+  const Z0 = 4, NL = 10, T = 256, BIAS = 1.25;              // level 0 is map zoom 4 - 5 km a pixel, the very grid of the app's own ground picture - and the last is zoom 13, 10 m, all the satellite's camera resolves; a tile is 256 pixels; BIAS: screen pixels per photo pixel
   const asked = /[?&]detail=([01])\b/.exec(location.search);
   let on = false;
   try { if (asked) localStorage.setItem('detail', asked[1]); on = localStorage.getItem('detail') === '1'; } catch (e){ on = !!asked && asked[1] === '1'; }
@@ -2048,7 +2062,7 @@ const DETAIL = (() => {
     gl.deleteTexture(tex); on = false; tex = make(14, gl.SRGB8_ALPHA8, 1, 1, 1);
   }
   const okTex = make(15, gl.R8, on ? NX : 1, on ? NY : 1, on ? NL : 1);
-  const win = new Float32Array(27);
+  const win = new Float32Array(NL*3);
   if (!on) return { on: false, levels: 0, NX: 1, NY: 1, win, w: 0, update(){}, state: () => null };
   const URL_ = window.__tileURL || 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024/default/WGS84/{z}/{y}/{x}.jpg';
   const CREDIT = 'Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)';
@@ -2086,7 +2100,7 @@ const DETAIL = (() => {
       let r = store ? await store.match(url) : null;
       if (!r){
         r = await fetch(url, { mode: 'cors', credentials: 'omit', signal: ctl.signal });
-        if (r.status === 404 || r.status === 204){ skip.set(key, Infinity); return; }      // (no such tile: do not ask again)
+        if (r.status === 204 || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)){ skip.set(key, Infinity); return; }   // (no such tile: do not ask again)
         if (!r.ok) throw new Error('tile ' + r.status);
         if (store){ store.put(url, r.clone()).catch(() => {}); if (++puts % 300 === 0) trim(); }
       }
@@ -2160,7 +2174,7 @@ if (/[?&]detailinfo=1\b/.test(location.search)){             // (for trying it o
   setInterval(() => {
     const t = DETAIL.state();
     d.textContent = !t ? 'detail: off, or not possible on this device' :
-      'detail: ' + (t.dead ? 'GAVE UP (tile server not reachable from here)' : 'on') + '\nlevels wanted ' + t.levels + ' of 9, window ' + t.nx + 'x' + t.ny +
+      'detail: ' + (t.dead ? 'GAVE UP (tile server not reachable from here)' : 'on') + '\nlevels wanted ' + t.levels + ' of ' + t.have.length + ', window ' + t.nx + 'x' + t.ny +
       '\ntiles arrived ' + t.wins + ', waiting ' + (t.flying + t.queued) + ', failed ' + t.fails;
   }, 700);
 }
