@@ -678,7 +678,11 @@ void main(){
   vec3 texB = tex;                                            // the app's own picture here
   float fineW = 0.0;                                          // how much of this pixel's colour comes from a photograph
   if (uTile.x > 0.5){
-    vec4 dF = tileFine(uv, fp/sqrt(max(dot(n, -rd), 0.06)));
+    float fpx = fp/sqrt(max(dot(n, -rd), 0.06));
+    vec4 dF = tileFine(uv, fpx);
+    // (only where the photographs are sharper than the app's own picture: farther out they would add nothing but
+    // grain, and a change of colour as they arrive)
+    dF.a *= smoothstep(0.0, 1.0, uTile.w - log2(fpx));
     if (dF.a > 0.0){
       vec4 dR = tileRef(uv);
       float w = dF.a*dR.a;
@@ -2056,7 +2060,7 @@ function glareAt(px, py, c){                            // c: the small picture 
 // a phone that cannot hold them, the app shows what it always has.
 const DETAIL = (() => {
   gl.useProgram(P); gl.uniform1i(U.tTile, 14); gl.uniform1i(U.tTileOK, 15);
-  const Z0 = 4, NL = 10, T = 256, BIAS = 1.25;              // level 0 is map zoom 4 - 5 km a pixel, the very grid of the app's own ground picture - and the last is zoom 13, 10 m, all the satellite's camera resolves; a tile is 256 pixels; BIAS: screen pixels per photo pixel
+  const Z0 = 4, NL = 10, T = 256, BIAS = 2.0;               // level 0 is map zoom 4 - 5 km a pixel, the very grid of the app's own ground picture - and the last is zoom 13, 10 m, all the satellite's camera resolves; a tile is 256 pixels; BIAS: screen pixels per photo pixel
   const asked = /[?&]detail=([01])\b/.exec(location.search);
   let on = false;
   try { if (asked) localStorage.setItem('detail', asked[1]); on = localStorage.getItem('detail') !== '0'; } catch (e){ on = !asked || asked[1] === '1'; }   // (on unless turned off with ?detail=0)
