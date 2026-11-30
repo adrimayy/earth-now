@@ -67,7 +67,7 @@ To stop the job: Actions tab → clouds → ⋯ → Disable workflow.
 
 The aurora's strength follows NOAA's planetary K index when it can be fetched; otherwise an ordinary quiet night is shown.
 
-## Ground detail (being tried out)
+## Ground detail 
 
 The ground picture built into the app has 5 km to a pixel. A 20/20 eye resolves about one sixtieth of a degree, which from the space station's height is some 115 m, so below about 17,000 km the app is blurrier than the eye.
 
