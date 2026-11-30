@@ -682,11 +682,13 @@ void main(){
     if (dF.a > 0.0){
       vec4 dR = tileRef(uv);
       float w = dF.a*dR.a;
-      float g1 = lum(tex + 0.012)/lum(dR.rgb + 0.012);
-      // (the tint is the season's - leaves, grass, soil - so it goes to what has colour; grey roofs and roads stay grey)
-      float hue = 1.0 - min(dF.r, min(dF.g, dF.b))/(max(dF.r, max(dF.g, dF.b)) + 0.004);
-      vec3 gain = clamp(g1, 0.4, 2.5)*mix(vec3(1.0), clamp((tex + 0.012)/(dR.rgb + 0.012)/g1, 0.75, 1.35), smoothstep(0.08, 0.3, hue));
-      vec3 fine = min(dF.rgb*gain, vec3(1.2));
+      // The photograph is brought to the app's brightness by one factor, and to its colour by adding the difference
+      // the two averages still show. Added, not multiplied: so the average over each 5 km is the app's colour exactly,
+      // however differently the photographs were coloured (EOX's deserts are far redder than the app's picture), and a
+      // grey roof gets only that small shift, not the green of the woods round it.
+      float g1 = clamp(lum(tex + 0.012)/lum(dR.rgb + 0.012), 0.4, 2.5);
+      vec3 off = clamp(tex - dR.rgb*g1, -0.8*tex, tex + 0.02);   // (bounded where the two disagree outright - a coast drawn in one place in one and elsewhere in the other)
+      vec3 fine = min(max(dF.rgb*g1 + off, 0.15*dF.rgb*g1), vec3(1.2));
       // The shoreline, which the app's own map of the sea only knows to 10 km. Where that map is unsure, the photograph
       // decides: water is dark and no greener or redder than it is blue; anything else is land. (When in doubt, land -
       // it is then simply shown in the photograph's colours - for land taken as sea would glitter.)
