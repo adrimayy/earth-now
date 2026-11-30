@@ -2057,7 +2057,7 @@ const DETAIL = (() => {
   const Z0 = 4, NL = 10, T = 256, BIAS = 1.25;              // level 0 is map zoom 4 - 5 km a pixel, the very grid of the app's own ground picture - and the last is zoom 13, 10 m, all the satellite's camera resolves; a tile is 256 pixels; BIAS: screen pixels per photo pixel
   const asked = /[?&]detail=([01])\b/.exec(location.search);
   let on = false;
-  try { if (asked) localStorage.setItem('detail', asked[1]); on = localStorage.getItem('detail') === '1'; } catch (e){ on = !!asked && asked[1] === '1'; }
+  try { if (asked) localStorage.setItem('detail', asked[1]); on = localStorage.getItem('detail') !== '0'; } catch (e){ on = !asked || asked[1] === '1'; }   // (on unless turned off with ?detail=0)
   on = on && gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) >= 16 && gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) >= NL;
   const NX = coarse && innerWidth < innerHeight ? 4 : 8, NY = 8;   // tiles across and down a window (a phone held upright: 4 by 8)
   const make = (unit, fmt, w, h, n) => {
