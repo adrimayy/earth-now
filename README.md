@@ -1,10 +1,18 @@
 # Earth Now
 
+[![Hourly clouds](https://github.com/adrimayy/earth-now/actions/workflows/clouds.yml/badge.svg)](https://github.com/adrimayy/earth-now/actions/workflows/clouds.yml)
+
 The Earth as the naked eye would see it from space at this moment: a web app for the phone that also works with no internet.
 
 **Open it:** [www.adrianorangel.org/earth-now](https://www.adrianorangel.org/earth-now/). On an iPhone, Share → Add to Home Screen makes it an app.
 
 There are no labels, lines, titles or buttons. One finger turns the globe, two fingers move, zoom and twist it, and two fingers dragged down together tilt the view toward the horizon once the planet more than fills the screen. Double-tap to step closer; double-tap the Moon to go there.
+
+![Earth Now](https://www.adrianorangel.org/img/og/earth-now.jpg)
+
+[How I built it, in real screens →](https://www.adrianorangel.org/earth-now.html)
+
+**The hard part:** a satellite's infrared picture isn't a cloud map: cold ground looks just like cloud. So I built my own hourly cloud pipeline from NOAA data (`tools/clouds.py`), and cut the first load from 6.9 s to 1.7 s by loading a small starter set first.
 
 ## What it shows
 
