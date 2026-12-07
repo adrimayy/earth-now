@@ -107,3 +107,10 @@ The newest edition of the imagery is free for non-commercial use with attributio
 - Checked in a software renderer and tried on one iPhone; other phones and graphics chips may differ.
 - The ground map is about 5 km per pixel, so up close it is softer than the eye would see, and city lights are blobs rather than streets.
 - Lunar craters under about 2 km are generated, not the real ones.
+
+## Links into another moment
+
+The screen has no buttons, so other moments are reached by link:
+
+- `?eclipse`: the total eclipse of 12 August 2026, from 35 km above northern Spain, looking toward the eclipsed Sun half a minute before the Moon's shadow arrives. The shadow passes at its real speed, about 2 km a second.
+- `?at=2027-08-02T10:00Z`: any date and time; the clock runs on from there.

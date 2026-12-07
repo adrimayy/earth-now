@@ -1,7 +1,7 @@
 // Two stores. The app itself (a few small files) is fetched fresh with every release. The pictures (19 MB) are kept
 // from one release to the next: a release that changes a picture gives it a new name. Of the pictures, only the
 // starter set is fetched on install; the rest are kept as the app first uses them.
-const APP='earth-now-v35', PICS='earth-pics';
+const APP='earth-now-v36', PICS='earth-pics';
 const CORE=['./','index.html','manifest.json','icon.png'];
 const START=['tex/day2k.jpg','tex/lights2k.jpg','tex/dem2k.png','tex/clouds2k.jpg','tex/moon1k.jpg','tex/rug.png','tex/water.png','tex/milkyway.png','tex/seasons.jpg','tex/stars.txt'];
 const LATER=['tex/day8k.jpg','tex/day4k.jpg','tex/lights8k.jpg','tex/lights4k.jpg','tex/dem8k.png','tex/clouds.jpg','tex/moon.jpg','tex/moon4k.jpg','tex/moonh.png','tex/moonb.png'];
