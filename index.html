@@ -182,6 +182,11 @@ float solarEclipse(vec3 p){
   vec3 m = uMoon - p; float dm = length(m);
   return 1.0 - overlap(uSunRad, asin(RMOON/dm), angBetween(m/dm, uSun));
 }
+// The same, for light that reaches a place indirectly - the sky's glow, light scattered on into the air. Inside the
+// Moon's full shadow it does not fall to nothing: the air there is still lit from the side by the sunlit air outside
+// the shadow, some tens of kilometres away (the orange ring all round the horizon), about as bright as late twilight:
+// a ten-thousandth of daylight.
+float eclipseSky(vec3 p){ return max(solarEclipse(p), 1.0e-4); }
 
 // ---------------------------------------------------------------- generated clouds
 float sq(float x){ return x*x; }                            // never pow(x, 2.0): pow of a negative base is undefined (NaN on phone GPUs)
@@ -763,7 +768,7 @@ void main(){
   if (uNoCloud > 0.5 && uNoCloud < 1.5) shadow = 1.0;
   vec3 Edir = uEsun*Tg*vis*ecl*shadow*tsh;
   float cosI = max(dot(nb, uSun) + (sinApp - mu), 0.0);
-  vec3 Esky = diffuseIrr(1.0 + hg, hg, sinApp, mu)*ecl*(0.55 + 0.45*shadow);
+  vec3 Esky = diffuseIrr(1.0 + hg, hg, sinApp, mu)*max(ecl, 1.0e-4)*(0.55 + 0.45*shadow);
   // in rugged country a shaded slope is also lit by the sunlit slopes around it (why shadows on snow are not black)
   if (water < 0.98 && sinApp > 0.0) Esky += 0.25*clamp(textureLod(tRug, uv, 0.0).r*600.0/150.0, 0.0, 1.0)*(1.0 - water)*albedo*uEsun*Tg*vis*ecl*shadow*sinApp;
   vec3 mdir = normalize(uMoon - p); float mmu = dot(n, mdir);
@@ -869,9 +874,10 @@ void main(){
           relief *= 1.0 - 0.42*sh/sqrt(0.42*0.42 + sh*sh);      // (levels off gently: no flat patches of shade)
         }
         float wrap = clamp((sA + 0.12)/1.12, 0.0, 1.0)*relief*csh;
-        vec3 Ec = uEsun*Tc*visC*solarEclipse(pc);
+        float eclC = solarEclipse(pc);
+        vec3 Ec = uEsun*Tc*visC*eclC;
         float mmc = dot(nc, normalize(uMoon - pc));
-        vec3 Eci = Ec*wrap + diffuseIrr(1.0 + hc, hc, sA, muC) + uEmoon*max(mmc, 0.0);
+        vec3 Eci = Ec*wrap + diffuseIrr(1.0 + hc, hc, sA, muC)*max(eclC, 1.0e-4) + uEmoon*max(mmc, 0.0);   // (the sky's light too is gone in the Moon's shadow)
         Lc = Eci/PI/(1.0 - sphAlb(hc)*Rc);                        // blended by Rc below: reflected = Rc*Lc
         LwC = lum(Eci)/PI;
         cloudA = Rc;
@@ -999,6 +1005,9 @@ void main(){
   float phR = 3.0/(16.0*PI)*(1.0 + nu*nu);
   const float g = 0.8;
   float phM = 3.0*(1.0-g*g)*(1.0+nu*nu)/(8.0*PI*(2.0+g*g)*pow(1.0+g*g-2.0*g*nu, 1.5));
+  // (during an eclipse the air in the Moon's shadow is not lit either: without this, the shadow on the ground was
+  // hidden under a full daylight's glow of air above it. Worked out only when the Moon is near the Sun's direction.)
+  bool eclNear = angBetween(normalize(uMoon), uSun) < 0.035;
   if (ad > 0.0){
     float t0 = max(-ab - sqrt(ad), 0.0), t1 = -ab + sqrt(ad);
     if (hit) t1 = min(t1, tg);
@@ -1016,7 +1025,7 @@ void main(){
         float cosc = dot(ps, uSun)/r;
         float tang = r*sqrt(max(1.0 - cosc*cosc, 0.0)) - (r - h);
         float blk = cosc < 0.0 ? smoothstep(-2.0*KM, 2.0*KM, tang) : 1.0;
-        if (blk > 0.0) Ts = transCos(r, h, cosc)*blk;
+        if (blk > 0.0) Ts = transCos(r, h, cosc)*blk*(eclNear ? eclipseSky(ps) : 1.0);
         vec3 Tstep = exp(-ext*dt);
         inS += Tv*(BR*dR*phR + BMS*dM*phM)*Ts*(1.0 - Tstep)/ext;
         Tv *= Tstep;
