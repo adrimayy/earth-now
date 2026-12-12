@@ -2039,12 +2039,14 @@ function artAt(ms){                                          // Orion, the Earth
   return { o, e: lin(ART.E), s: lin(ART.Su) };
 }
 // The eclipse as chapters on its own clock, so that it can be skipped and dragged through like a video and look the
-// same whichever way a moment is reached. Real time throughout, except that the eye's recovery from the Sun - minutes
-// for a real eye - is shown within the first 45 seconds.
+// same whichever way a moment is reached. All in real time, the eye's recovery included: after the Sun the cones (the
+// cells for colour and detail) rebuild their pigment over some 5-10 minutes, so the ring comes back slowly; the rods
+// (dim-light vision) go on for 20-30 minutes, so the faint blue earthshine is for later - "these human eyes that have
+// had twenty minutes to adjust to this darkness".
 const ART_CH = [
-  { name: 'Black hole', a: Date.parse('2026-04-07T00:35:15Z'), b: Date.parse('2026-04-07T00:36:00Z') },
-  { name: 'The ring', a: Date.parse('2026-04-07T00:36:00Z'), b: Date.parse('2026-04-07T00:55:00Z') },
-  { name: 'Blue craters', a: Date.parse('2026-04-07T00:55:00Z'), b: Date.parse('2026-04-07T01:24:00Z') },
+  { name: 'Black hole', a: Date.parse('2026-04-07T00:35:15Z'), b: Date.parse('2026-04-07T00:37:15Z') },
+  { name: 'The ring', a: Date.parse('2026-04-07T00:37:15Z'), b: Date.parse('2026-04-07T00:55:15Z') },
+  { name: 'Blue craters', a: Date.parse('2026-04-07T00:55:15Z'), b: Date.parse('2026-04-07T01:24:00Z') },
   { name: 'Sun returns', a: Date.parse('2026-04-07T01:24:00Z'), b: Date.parse('2026-04-07T01:30:00Z') } ];
 const ART_A = ART_CH[0].a, ART_B = ART_CH[ART_CH.length - 1].b;
 function artTurn(ms){                                        // 0: the whole Moon; 1: turned to the Earth-lit edge
@@ -2746,9 +2748,9 @@ function draw(s, now, still){
   // pigment regeneration. After daylight: ~3 log units at once, then ~4 s per log unit (time-compressed from
   // minutes) so the night side appears within seconds. After the Sun (heavy bleaching): only ~1.5 log units
   // at once and ~20 s per log unit, so its afterglow keeps you dazzled and a setting Sun's glow stays small.
-  const artEye = ART && ART.mode === 'eclipse' ? (nowMs() - ART_A)/(ART_CH[0].b - ART_A) : 2;
-  if (artEye < 1){                                           // "a black hole": still bleached by the Sun, then recovering
-    const x = Math.max(0, Math.min(1, (artEye - 0.25)/0.75)), e = x*x*(3 - 2*x);
+  const artEye = ART && ART.mode === 'eclipse' ? (nowMs() - ART_A)/480e3 : 2;   // (the cones' recovery: 8 minutes)
+  if (artEye < 1){                                           // "a black hole": still bleached by the Sun, then slowly recovering
+    const x = Math.max(0, Math.min(1, (artEye - 0.19)/0.81)), e = x*x*(3 - 2*x);
     logLa = 5.5 + (Math.min(targetLogLa, 5.5) - 5.5)*e; bleach = logLa; dirty = true; lastInteract = now;
   } else if (!freezeLa){
     if (targetLogLa > logLa){ logLa += (targetLogLa - logLa)*(1 - Math.exp(-dt/0.35)); }
