@@ -2627,7 +2627,10 @@ function lumDigest(){
 function draw(s, now, still){
   quality = still !== false;
   S = astro(nowMs()); S.wx = weather(nowMs());
-  if (ART){ pose = artPose(); dirty = true;               // (the capsule keeps moving)
+  // (The capsule moves only a few hundredths of a degree a second, so the view is redrawn as a still picture - at
+  // full sharpness, every couple of seconds or as often as the eye is adapting - not as a moving one, which is drawn
+  // smaller and enlarged. Only the turn to the Earth-lit edge is drawn as motion.)
+  if (ART){ pose = artPose(); if (ART.turn > 0 && ART.turn < 1){ dirty = true; lastInteract = now; }
     if (ART.mode === 'eclipse' && !ART.bleached){ ART.bleached = true; logLa = 5.5; targetLogLa = 5.5; bleach = 6.5; }   // (the Sun was in his eyes a moment ago)
     // His eyes took minutes to recover, and meanwhile the Sun sank deeper behind the Moon, so the glow came round
     // its edge into a ring. Here that minute of recovery is shown as ten: for the first minute the clock runs ten
