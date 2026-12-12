@@ -113,7 +113,11 @@ The newest edition of the imagery is free for non-commercial use with attributio
 The screen has no buttons, so other moments are reached by link:
 
 - `?eclipse`: the total eclipse of 12 August 2026, from 35 km above northern Spain, looking toward the eclipsed Sun half a minute before the Moon's shadow arrives. The shadow passes at its real speed, about 2 km a second.
-- `?artemis`: the Artemis II crew's total eclipse behind the Moon, from Orion's real path (JPL Horizons), opened half way through totality (00:58 UTC, 7 April 2026). The whole Moon is shown (it is nearly 20 degrees wide from there, so the view is widened as a wide lens would), with the ring at its edge fading into a black, starry sky and the Earth-lit edge faintly showing. `?artemis=start` opens it four minutes before the Sun disappears instead.
+- `?artemis`: the Artemis II crew's total eclipse behind the Moon (7 April 2026, from 00:35 UTC), from Orion's real path (JPL Horizons), following Victor Glover's account step by step:
+  1. *"Where the Moon was, there is a black hole in the universe."* It opens as the last of the Sun goes behind the Moon. The eye has just had the Sun in it: its cone pigment is bleached, and until it is rebuilt nothing faint can be seen.
+  2. *"That hole starts to slowly come back into focus. And I can see a ring behind the rock."* As the pigment recovers, the brightest thing left appears first: the Sun's corona and the sunlit dust between the planets (zodiacal light), brightest at the Moon's edge nearest the hidden Sun. It needs no air: it is beyond the Moon. Real eyes take minutes; here the first minute runs ten times fast.
+  3. *"Over the western edge, we saw craters. But they were blue."* After a minute the view turns to the Moon's edge facing the Earth, at true size, and the eye settles on its far fainter light: sunlight reflected off the Earth (earthshine), bluer than sunlight because the Earth's air scatters blue light back into space, and seen mostly by the rods, which add a bluish cast in dim light (the Purkinje shift).
+  The whole Moon is shown at first (nearly 20 degrees wide from there, so the view is widened as a wide lens would). `?artemis=start` opens four minutes before the Sun disappears.
 - `?artemis=earthset`: the crescent Earth setting behind the Moon's edge, 6 April 2026 at about 22:40 UTC.
 - `?artemis=earthshine`: the Moon's edge on the Earth's side during totality, lit only by light from the Earth.
 - `?at=2027-08-02T10:00Z`: any date and time; the clock runs on from there.
