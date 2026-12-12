@@ -1999,14 +1999,15 @@ let S = null, timeOffset = 0;
 const ECL_T0 = Date.parse('2026-08-12T18:28:00Z');
 const linkAt = (() => { const q = new URLSearchParams(location.search);
   if (q.has('eclipse')) return { t: ECL_T0 - 30e3, eclipse: true };
-  if (q.has('artemis')) return { t: Date.parse({ earthset: '2026-04-06T22:38:00Z', earthshine: '2026-04-07T00:58:00Z' }[q.get('artemis')] || '2026-04-07T00:31:00Z'), eclipse: false };
+  if (q.has('artemis')) return { t: Date.parse({ earthset: '2026-04-06T22:38:00Z', earthshine: '2026-04-07T00:58:00Z', start: '2026-04-07T00:31:00Z' }[q.get('artemis')] || '2026-04-07T00:38:00Z'), eclipse: false };
   const t = Date.parse(q.get('at') || ''); return isNaN(t) ? null : { t, eclipse: false }; })();
 if (linkAt) timeOffset = linkAt.t - Date.now();
 // ?artemis: the Artemis II flyby of the Moon, 6-7 April 2026, from the Orion capsule's window. The capsule follows its
 // real path (JPL Horizons, spacecraft -1024: Moon-centred positions every 10 minutes, smoothly joined). That path is
 // set against the Moon's own directions to the Earth and the Sun at the same moments (also from Horizons), so the
 // eclipse and the Earthset happen when, and as, they did - whatever the app's own small errors in placing the Moon.
-//   ?artemis            the total eclipse: the Sun goes behind the Moon at about 00:35 UTC on 7 April (20:35 in
+//   ?artemis            the total eclipse, opened three minutes in, the eye already at home in the dark
+//                       (?artemis=start opens it four minutes before, while the Sun still shows): the Sun goes behind the Moon at about 00:35 UTC on 7 April (20:35 in
 //                       Houston's time zone, Eastern Daylight) and stays hidden for about 53 minutes. Looking at the Moon.
 //   ?artemis=earthset   the crescent Earth sinking behind the Moon's edge, about two hours before.
 // (Times in the table are TDB, 69.184 s ahead of UTC.)
