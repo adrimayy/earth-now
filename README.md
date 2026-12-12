@@ -90,6 +90,10 @@ Opening the app once with `?detail=1` at the end of its address turns on streame
 
 The newest edition of the imagery is free for non-commercial use with attribution; the app shows the credit line for a few seconds when the first tile arrives.
 
+## Moon detail
+
+Near the Moon (within about 70,000 km, or after double-tapping it) the same tile system streams the Lunar Reconnaissance Orbiter's Wide Angle Camera mosaic of the whole Moon (NASA/GSFC/Arizona State University) from NASA's Moon Trek tile server, down to about 83 m a pixel. Its coarsest level matches the app's own Moon picture (4,096 pixels round), and only how each spot is lighter or darker than that is used, so craters and ridges appear while the colour stays the app's. It matters from close by: from Orion's distance during the Artemis II eclipse (about 11,000 km) a phone pixel already covers about 3 km, as coarse as the app's own Moon picture, and the softness there is the eye's own: in earthshine, rod vision resolves only about 6 arcminutes (Shlaer 1937).
+
 ## Loading
 
 - The first picture is drawn from a starter set of 2.7 MB (pictures at 2048 pixels across); the full pictures (up to 8192) follow in the background, one at a time. On a 20 Mbit/s connection the first picture comes after about 1.7 s instead of 6.9 s, and once everything is in, the picture is the same as before.
