@@ -1999,8 +1999,46 @@ let S = null, timeOffset = 0;
 const ECL_T0 = Date.parse('2026-08-12T18:28:00Z');
 const linkAt = (() => { const q = new URLSearchParams(location.search);
   if (q.has('eclipse')) return { t: ECL_T0 - 30e3, eclipse: true };
+  if (q.has('artemis')) return { t: Date.parse({ earthset: '2026-04-06T22:38:00Z', earthshine: '2026-04-07T00:58:00Z' }[q.get('artemis')] || '2026-04-07T00:31:00Z'), eclipse: false };
   const t = Date.parse(q.get('at') || ''); return isNaN(t) ? null : { t, eclipse: false }; })();
 if (linkAt) timeOffset = linkAt.t - Date.now();
+// ?artemis: the Artemis II flyby of the Moon, 6-7 April 2026, from the Orion capsule's window. The capsule follows its
+// real path (JPL Horizons, spacecraft -1024: Moon-centred positions every 10 minutes, smoothly joined). That path is
+// set against the Moon's own directions to the Earth and the Sun at the same moments (also from Horizons), so the
+// eclipse and the Earthset happen when, and as, they did - whatever the app's own small errors in placing the Moon.
+//   ?artemis            the total eclipse: the Sun goes behind the Moon at about 00:35 UTC on 7 April (20:35 in
+//                       Houston's time zone, Eastern Daylight) and stays hidden for about 53 minutes. Looking at the Moon.
+//   ?artemis=earthset   the crescent Earth sinking behind the Moon's edge, about two hours before.
+// (Times in the table are TDB, 69.184 s ahead of UTC.)
+const ART = (() => { const q = new URLSearchParams(location.search); if (!q.has('artemis')) return null;
+  const mode = ['earthset', 'earthshine'].includes(q.get('artemis')) ? q.get('artemis') : 'eclipse';
+  return { mode, t0: Date.parse('2026-04-06T22:00:00Z') - 69184, O: [[2.315678927272325E+03,-8.297752752334462E+03,-3.517852296736557E+03],[1.522866714852396E+03,-8.167460861210071E+03,-3.500410161157284E+03],[7.263973405753350E+02,-8.017534658581077E+03,-3.474556766408612E+03],[-7.196353548002662E+01,-7.846665040537773E+03,-3.439630680538481E+03],[-8.701162601754331E+02,-7.653833843910019E+03,-3.395081163515802E+03],[-1.665696436531551E+03,-7.438424812568817E+03,-3.340520217853453E+03],[-2.456189312718474E+03,-7.200312554228876E+03,-3.275767258219712E+03],[-3.239078466252846E+03,-6.939909195950371E+03,-3.200876972624450E+03],[-4.012006854189560E+03,-6.658155105280224E+03,-3.116143309346546E+03],[-4.772922746777738E+03,-6.356452477493964E+03,-3.022077690686245E+03],[-5.520186198741983E+03,-6.036554252769973E+03,-2.919365694367996E+03],[-6.252622446425259E+03,-5.700430166726466E+03,-2.808811069543328E+03],[-6.969522157250409E+03,-5.350133516943955E+03,-2.691277410030394E+03],[-7.670599380764645E+03,-4.987687132050632E+03,-2.567636121849617E+03],[-8.355923305100732E+03,-4.614998517598666E+03,-2.438725857365469E+03],[-9.025839643479412E+03,-4.233805968895729E+03,-2.305324990786059E+03],[-9.680893778396625E+03,-3.845651823878346E+03,-2.168136065447063E+03],[-1.032176306658308E+04,-3.451876412358892E+03,-2.027779761491460E+03],[-1.094920158369915E+04,-3.053625954644580E+03,-1.884795592732000E+03],[-1.156399766394266E+04,-2.651868638007436E+03,-1.739646824446041E+03],[-1.216694297948937E+04,-2.247414559349825E+03,-1.592727660682751E+03],[-1.275881118510541E+04,-1.840936623516900E+03,-1.444371328036359E+03],[-1.334034404455783E+04,-1.432990626246494E+03,-1.294858176184207E+03],[-1.391224314494664E+04,-1.024033571897540E+03,-1.144423284948076E+03],[-1.447516563294220E+04,-6.144398243139149E+02,-9.932633237194677E+02]], E: [[1.326882460524354E+05,3.348861926028126E+05,1.848198930254778E+05],[1.293979940594494E+05,3.359500143102695E+05,1.852640131635435E+05],[1.260978250467742E+05,3.369872906978003E+05,1.856934832884272E+05],[1.227879981192663E+05,3.379979421158922E+05,1.861082708769942E+05],[1.194687729233509E+05,3.389818906614837E+05,1.865083443679391E+05]], Su: [[1.435036417218921E+08,3.990446364049489E+07,1.733615937375117E+07],[1.434712025171618E+08,4.000009411680824E+07,1.737759679279030E+07],[1.434386800569698E+08,4.009567804171369E+07,1.741901092816826E+07],[1.434060746148924E+08,4.019121528879981E+07,1.746040172706703E+07],[1.433733864650772E+08,4.028670573339421E+07,1.750176913762472E+07]] }; })();
+function artAt(ms){                                          // Orion, the Earth and the Sun from the Moon (km, ICRF)
+  const u = (ms - ART.t0)/600e3, k = Math.max(1, Math.min(ART.O.length - 3, Math.floor(u))), f = u - k;
+  const P = i => ART.O[Math.max(0, Math.min(ART.O.length - 1, i))];
+  const cr = (a, b, c, d) => [0, 1, 2].map(j => 0.5*(2*b[j] + (-a[j] + c[j])*f + (2*a[j] - 5*b[j] + 4*c[j] - d[j])*f*f + (-a[j] + 3*b[j] - 3*c[j] + d[j])*f*f*f));
+  const o = cr(P(k - 1), P(k), P(k + 1), P(k + 2));
+  const h = Math.max(0, Math.min(3.999, (ms - ART.t0)/3600e3)), i = Math.floor(h), g = h - i;
+  const lin = A => [0, 1, 2].map(j => A[i][j]*(1 - g) + A[i + 1][j]*g);
+  return { o, e: lin(ART.E), s: lin(ART.Su) };
+}
+function artPose(){
+  const ms = nowMs(), A = artAt(ms);
+  // ICRF -> the app's Earth-fixed frame, by the two directions known in both: to the Earth, and to the Sun
+  const tri = (a, b) => { const t1 = norm(a), t2 = norm(cross(a, b)); return [t1, t2, cross(t1, t2)]; };
+  const I = tri(A.e, A.s), Wd = tri(sc(S.moon, -1), sub(sc(S.sun, AU_ER), S.moon));
+  const map = v => [0, 1, 2].reduce((acc, j) => add(acc, sc(Wd[j], dot(v, I[j]))), [0, 0, 0]);
+  const cam = add(S.moon, sc(map(A.o), 1/6378.137));
+  // Looking at the Earth for the Earthset; for the eclipse, toward the Sun: the Moon is twenty times wider than it
+  // looks from home and fills most of the window, and the Sun sits just behind its edge, where the ring was seen.
+  let look = ART.mode === 'earthset' ? norm(sc(cam, -1)) : norm(sub(sc(S.sun, AU_ER), cam));
+  if (ART.mode === 'earthshine'){                            // the Moon's edge on the Earth's side, lit only by the Earth
+    const m = norm(sub(S.moon, cam)), e = norm(sc(cam, -1)), side = norm(sub(e, sc(m, dot(e, m)))), r = Math.asin(RMOON_J/len(sub(S.moon, cam)));
+    look = norm(add(sc(m, Math.cos(r*0.8)), sc(side, Math.sin(r*0.8))));
+  }
+  const vb = sc(look, -1), up = norm(sub([0, 1, 0], sc(vb, vb[1])));
+  return { vr: cross(up, vb), vu: up, vb, cam };
+}
 function goEclipse(){
   const A = astro(ECL_T0), m = A.moon, sn = A.sun;
   const sep = d => { const v = sub(m, d), n = len(v); return Math.acos(Math.min(1, dot(v, sn)/n)); };
@@ -2553,6 +2591,7 @@ function lumDigest(){
 function draw(s, now, still){
   quality = still !== false;
   S = astro(nowMs()); S.wx = weather(nowMs());
+  if (ART){ pose = artPose(); dirty = true; }              // (the capsule keeps moving)
   const v = view();
   DETAIL.update(v);
   S.glare = glareSources(S.sun, S.sunRad, S.Esun, v);
