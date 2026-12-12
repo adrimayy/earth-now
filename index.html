@@ -2089,49 +2089,124 @@ function artPose(){
   const vb = sc(look, -1), up = norm(sub([0, 1, 0], sc(vb, vb[1])));
   return { vr: cross(up, vb), vu: up, vb, cam };
 }
-// The player for the Artemis eclipse, like a video's: back and forward 15 s, the time, and a bar split into the
-// chapters above, with a dot to drag. It fades after a few seconds without a touch and comes back at the next one.
+// The player for the Artemis eclipse, laid out like YouTube's on a phone, each part there for the reason it is there:
+//  - a tap shows or hides the controls, and they hide by themselves after 3 s while playing, so the picture is clear
+//  - in the middle: back 15 s, play / pause, forward 15 s - big, where the thumb rests
+//  - double-tap the left or right of the picture: back / forward 15 s, without opening the controls (taps add up)
+//  - press and hold anywhere: 2x while held, to get through a slow stretch without losing your place
+//  - at the bottom: time so far / length, then the chapter - tap it for the list of chapters
+//  - the bar split into the chapters with small gaps; the dot can be dragged, and while dragging the chapter and the
+//    moment under the finger are shown above it
+//  - top right: captions (Victor Glover's own words at the moments he describes) and playback speed
 const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
+  const CAP = [                                               // his words, at the moments they describe
+    [0, 120, 'Where the Moon was, there is a black hole in the universe.'],
+    [180, 420, 'That hole starts to slowly come back into focus.'],
+    [420, 660, 'And I can see a ring behind the rock... I’m like, wait, there’s no atmosphere.'],
+    [660, 900, '“We have gone sci-fi.”'],
+    [1200, 1500, 'Over the western edge, we saw craters. But they were blue.'],
+    [1500, 1860, 'With these human eyes that have had twenty minutes to adjust to this darkness, this faint blue glow. A blue crescent.'],
+    [1860, 2100, 'I’ve never seen anything like it.'] ];
   const css = document.createElement('style');
-  css.textContent = `#ap{position:fixed;left:0;right:0;bottom:0;padding:0 16px calc(14px + env(safe-area-inset-bottom));font:12px -apple-system,system-ui,sans-serif;color:rgba(255,255,255,.85);transition:opacity .4s;user-select:none;-webkit-user-select:none;z-index:5;background:linear-gradient(transparent,rgba(0,0,0,.55))}
-#ap.hide{opacity:0}#ap .row{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
-#ap button{all:unset;cursor:pointer;padding:8px 6px;color:rgba(255,255,255,.75);font-size:13px}#ap button:active{opacity:.5}
-#ap .t{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:rgba(255,255,255,.7);text-align:center}#ap .ch{display:block;font-family:-apple-system,system-ui,sans-serif;color:#fff;font-size:12px;margin-bottom:1px}
-#ap .bar{position:relative;height:22px;touch-action:none;cursor:pointer}#ap .seg{position:absolute;top:10px;height:3px;background:rgba(255,255,255,.25);transition:height .15s,top .15s}
-#ap .seg i{position:absolute;left:0;top:0;bottom:0;background:#fff}#ap .bar.drag .seg{top:9px;height:5px}
-#ap .dot{position:absolute;top:5px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:#fff;transition:transform .15s}#ap .bar.drag .dot{transform:scale(1.25)}
-#ap .tip{position:absolute;bottom:24px;transform:translateX(-50%);font-size:11px;color:#fff;background:rgba(30,30,30,.85);padding:3px 7px;border-radius:5px;white-space:nowrap;opacity:0;transition:opacity .15s}#ap .bar.drag .tip{opacity:1}`;
+  css.textContent = `#ap{position:fixed;inset:0;z-index:5;font:13px -apple-system,system-ui,Roboto,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+#ap .ui{position:absolute;inset:0;background:rgba(0,0,0,.35);transition:opacity .25s}#ap.off .ui{opacity:0;pointer-events:none}
+#ap button{all:unset;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff}
+#ap .top{position:absolute;top:calc(8px + env(safe-area-inset-top));left:12px;right:6px;display:flex;align-items:center;gap:4px}
+#ap .ttl{flex:1;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ap .ic{width:40px;height:40px;font-size:13px;font-weight:600}#ap .ic.on{box-shadow:inset 0 -2px #f00}
+#ap .mid{position:absolute;top:50%;left:0;right:0;transform:translateY(-50%);display:flex;justify-content:center;align-items:center;gap:44px}
+#ap .sk{width:48px;height:48px;border-radius:50%;background:rgba(0,0,0,.35);font-size:12px;flex-direction:column;line-height:1}
+#ap .sk b{font-size:20px;font-weight:400;margin-bottom:-2px}
+#ap .pp{width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.45)}
+#ap .bot{position:absolute;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom))}
+#ap .info{display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:6px}#ap .tm{font-variant-numeric:tabular-nums}#ap .tm span{color:rgba(255,255,255,.7)}
+#ap .info{transition:opacity .12s}#ap.drag .info,#ap.drag .mid,#ap.drag .cap{opacity:0}
+#ap .chb{font-size:12px;color:#fff;gap:2px}#ap .chb:before{content:'•';margin-right:6px;color:rgba(255,255,255,.7)}
+#ap .bar{position:relative;height:24px;touch-action:none;cursor:pointer}
+#ap .seg{position:absolute;top:11px;height:3px;background:rgba(255,255,255,.3);overflow:hidden;transition:height .12s,top .12s}#ap .seg i{position:absolute;left:0;top:0;bottom:0;background:#f00}
+#ap .bar.drag .seg{top:10px;height:5px}#ap .bar.drag .seg.cur{top:9px;height:7px}
+#ap .dot{position:absolute;top:5.5px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:#f00;transition:transform .12s}#ap .bar.drag .dot{transform:scale(1.35)}
+#ap .tip{position:absolute;bottom:30px;transform:translateX(-50%);text-align:center;font-size:12px;white-space:nowrap;opacity:0;transition:opacity .12s;text-shadow:0 1px 3px #000}#ap .tip b{display:block;font-size:13px;font-weight:500}#ap.drag .tip{opacity:1}
+#ap .thin{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.25);transition:opacity .25s}#ap .thin i{position:absolute;left:0;top:0;bottom:0;background:#f00}#ap:not(.off) .thin{opacity:0}
+#ap .cap{pointer-events:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));max-width:86%;text-align:center;font-size:15px;line-height:1.35;padding:3px 8px;background:rgba(8,8,8,.75);border-radius:3px;transition:bottom .25s}#ap.off .cap{bottom:calc(26px + env(safe-area-inset-bottom))}#ap .cap:empty{display:none}
+#ap .rip{position:absolute;top:0;bottom:0;width:42%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;background:rgba(255,255,255,.08)}
+#ap .rip.l{left:0;border-radius:0 50% 50% 0/0 50% 50% 0}#ap .rip.r{right:0;border-radius:50% 0 0 50%/50% 0 0 50%}#ap .rip.show{opacity:1}#ap .rip b{font-size:22px;letter-spacing:-6px;font-weight:400}
+#ap .fast{position:absolute;top:calc(56px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:5px 12px;border-radius:14px;background:rgba(0,0,0,.6);font-size:13px;opacity:0;transition:opacity .2s}#ap .fast.show{opacity:1}
+#ap .sheet{position:absolute;left:0;right:0;bottom:0;background:#212121;border-radius:12px 12px 0 0;padding:6px 0 calc(10px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s}#ap .sheet.open{transform:none}
+#ap .sheet h3{margin:6px 16px 8px;font-size:15px;font-weight:500}#ap .sheet button{display:flex;justify-content:space-between;width:calc(100% - 32px);padding:12px 16px;font-size:14px}#ap .sheet button.sel{background:rgba(255,255,255,.1)}#ap .sheet button span{color:rgba(255,255,255,.6);font-variant-numeric:tabular-nums}`;
   document.head.appendChild(css);
+  const span = ART_B - ART_A, fmt = s => { s = Math.max(0, Math.round(s)); return Math.floor(s/60) + ':' + String(s%60).padStart(2, '0'); };
   const el = document.createElement('div'); el.id = 'ap';
-  const span = ART_B - ART_A, gap = 0.006;
-  el.innerHTML = `<div class="bar">${ART_CH.map((c, i) => `<div class="seg" style="left:calc(${(c.a - ART_A)/span*100}% + ${i ? 2 : 0}px);width:calc(${(c.b - c.a)/span*100}% - ${i ? 2 : 0}px - ${i < ART_CH.length - 1 ? 2 : 0}px)"><i></i></div>`).join('')}<div class="tip"></div><div class="dot"></div></div>
-    <div class="row"><button data-d="-15" aria-label="Back 15 seconds">&lsaquo; 15 s</button><div class="t"><span class="ch"></span><span class="clk"></span></div><button data-d="15" aria-label="Forward 15 seconds">15 s &rsaquo;</button></div>`;
+  el.innerHTML = `<div class="rip l"><b>◀◀◀</b><span></span></div><div class="rip r"><b>▶▶▶</b><span></span></div>
+    <div class="fast">2x ▶▶</div><div class="cap"></div>
+    <div class="ui">
+      <div class="top"><div class="ttl">Artemis II · the eclipse behind the Moon</div><button class="ic cc" aria-label="Captions">CC</button><button class="ic spd" aria-label="Playback speed">1x</button></div>
+      <div class="mid"><button class="sk" data-d="-15" aria-label="Back 15 seconds"><b>↺</b>15</button><button class="pp" aria-label="Play or pause"></button><button class="sk" data-d="15" aria-label="Forward 15 seconds"><b>↻</b>15</button></div>
+      <div class="bot"><div class="info"><div class="tm"></div><button class="chb"></button></div>
+        <div class="bar">${ART_CH.map((c, i) => `<div class="seg" style="left:calc(${(c.a - ART_A)/span*100}% + ${i ? 2 : 0}px);width:calc(${(c.b - c.a)/span*100}% - ${(i ? 2 : 0) + (i < ART_CH.length - 1 ? 2 : 0)}px)"><i></i></div>`).join('')}<div class="tip"></div><div class="dot"></div></div></div>
+    </div>
+    <div class="thin"><i></i></div>
+    <div class="sheet"></div>`;
   document.body.appendChild(el);
-  const bar = el.querySelector('.bar'), dot = el.querySelector('.dot'), tip = el.querySelector('.tip'), segs = [...el.querySelectorAll('.seg i')];
-  const ch = el.querySelector('.ch'), clk = el.querySelector('.clk');
-  const fmt = ms => new Date(ms).toISOString().slice(11, 19) + ' UTC';
-  const chapterAt = ms => ART_CH.find(c => ms < c.b) || ART_CH[ART_CH.length - 1];
-  const seek = ms => { ms = Math.min(ART_B, Math.max(ART_A, ms)); timeOffset = ms - Date.now(); touch(); show(); };
-  let hideT = 0;
-  const show = () => { el.classList.remove('hide'); clearTimeout(hideT); hideT = setTimeout(() => { if (!bar.classList.contains('drag')) el.classList.add('hide'); }, 3500); };
-  const stop = e => e.stopPropagation();
-  for (const t of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'wheel', 'dblclick']) el.addEventListener(t, stop);
-  el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => seek(nowMs() + 1000*b.dataset.d)));
+  const $ = q => el.querySelector(q), ui = $('.ui'), bar = $('.bar'), dot = $('.dot'), tip = $('.tip'), sheet = $('.sheet');
+  const segs = [...el.querySelectorAll('.seg')], fills = segs.map(x => x.querySelector('i'));
+  const PLAY = '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M8 5v14l11-7z"/></svg>', PAUSE = '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+  let rate = 1, paused = false, held = false, caps = true, hideT = 0, lastW = performance.now(), ended = false;
+  const now = () => Math.min(ART_B, Math.max(ART_A, nowMs()));
+  const seek = ms => { ms = Math.min(ART_B, Math.max(ART_A, ms)); timeOffset = ms - Date.now(); ended = ms >= ART_B; touch(); };
+  const showUI = keep => { el.classList.remove('off'); clearTimeout(hideT); if (!keep && !paused && !ended) hideT = setTimeout(() => { if (!el.classList.contains('drag') && !sheet.classList.contains('open')) el.classList.add('off'); }, 3000); };
+  const hideUI = () => { clearTimeout(hideT); el.classList.add('off'); };
+  // taps, double taps and the long press, on the picture itself
+  let tapT = 0, tapH = 0, tapN = 0, tapSide = 0, pressT = 0, down = null, ripT = 0;
+  const ripple = (side, n) => { const r = $(side < 0 ? '.rip.l' : '.rip.r'); r.querySelector('span').textContent = (15*n) + ' seconds'; r.classList.add('show'); clearTimeout(ripT); ripT = setTimeout(() => el.querySelectorAll('.rip').forEach(x => x.classList.remove('show')), 650); };
+  el.addEventListener('pointerdown', e => {
+    e.stopPropagation(); if (e.target.closest('button, .bar, .sheet')) return;
+    if (sheet.classList.contains('open')){ sheet.classList.remove('open'); return; }
+    down = { x: e.clientX, t: performance.now() };
+    pressT = setTimeout(() => { held = true; $('.fast').classList.add('show'); hideUI(); }, 450);
+  });
+  el.addEventListener('pointerup', e => {
+    e.stopPropagation(); clearTimeout(pressT);
+    if (held){ held = false; $('.fast').classList.remove('show'); down = null; return; }
+    if (!down) return; const x = down.x; down = null;
+    const side = x < innerWidth*0.35 ? -1 : x > innerWidth*0.65 ? 1 : 0, t = performance.now();
+    if (side && side === tapSide && t - tapT < 320){ tapN++; clearTimeout(tapH); seek(now() + 15e3*side); ripple(side, tapN); tapT = t; return; }
+    tapSide = side; tapN = 1; tapT = t;
+    clearTimeout(tapH); tapH = setTimeout(() => { el.classList.contains('off') ? showUI() : hideUI(); }, side ? 300 : 0);
+  });
+  for (const t of ['pointermove', 'touchstart', 'touchmove', 'touchend', 'wheel', 'dblclick', 'click']) el.addEventListener(t, e => e.stopPropagation());
+  // the buttons
+  el.querySelectorAll('.sk').forEach(b => b.addEventListener('click', () => { seek(now() + 1000*b.dataset.d); showUI(); }));
+  $('.pp').addEventListener('click', () => { if (ended){ seek(ART_A); paused = false; } else paused = !paused; showUI(); });
+  $('.cc').addEventListener('click', () => { caps = !caps; showUI(); });
+  const openSheet = (title, items) => { sheet.innerHTML = `<h3>${title}</h3>` + items.map((it, k) => `<button data-k="${k}" class="${it.sel ? 'sel' : ''}">${it.label}<span>${it.note || ''}</span></button>`).join('');
+    sheet.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { items[b.dataset.k].go(); sheet.classList.remove('open'); showUI(); })); sheet.classList.add('open'); showUI(true); };
+  $('.spd').addEventListener('click', () => openSheet('Playback speed', [0.5, 1, 2, 5, 10, 30].map(r => ({ label: r === 1 ? 'Normal' : r + 'x', sel: r === rate, go: () => { rate = r; } }))));
+  $('.chb').addEventListener('click', () => openSheet('Chapters', ART_CH.map(c => ({ label: c.name, note: fmt((c.a - ART_A)/1000), sel: now() >= c.a && now() < c.b, go: () => seek(c.a) }))));
+  // the bar: drag the dot (or press anywhere on the bar and slide)
   const msAt = x => { const r = bar.getBoundingClientRect(); return ART_A + Math.min(1, Math.max(0, (x - r.left)/r.width))*span; };
-  bar.addEventListener('pointerdown', e => { bar.setPointerCapture(e.pointerId); bar.classList.add('drag'); seek(msAt(e.clientX)); });
+  bar.addEventListener('pointerdown', e => { e.stopPropagation(); bar.setPointerCapture(e.pointerId); bar.classList.add('drag'); el.classList.add('drag'); seek(msAt(e.clientX)); showUI(true); });
   bar.addEventListener('pointermove', e => { if (bar.classList.contains('drag')) seek(msAt(e.clientX)); });
-  const end = () => { bar.classList.remove('drag'); show(); };
+  const end = () => { bar.classList.remove('drag'); el.classList.remove('drag'); showUI(); };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
-  addEventListener('pointerdown', show, true);
-  show();
-  let last = '';
-  return { sync(){
-    const ms = Math.min(ART_B, Math.max(ART_A, nowMs())), f = (ms - ART_A)/span, s = Math.floor(ms/1000);
-    if (s + '' === last && !bar.classList.contains('drag')) return; last = s + '';
-    dot.style.left = (f*100) + '%'; tip.style.left = (f*100) + '%';
-    ART_CH.forEach((c, i) => { segs[i].style.width = Math.min(100, Math.max(0, (ms - c.a)/(c.b - c.a)*100)) + '%'; });
-    const c = chapterAt(ms); ch.textContent = c.name; tip.textContent = c.name + ' · ' + fmt(ms).slice(0, 8); clk.textContent = fmt(ms);
-  } };
+  showUI();
+  setInterval(() => artPlayer && artPlayer.sync(), 100);    // (kept going between redraws, which come only every couple of seconds while still)
+  return {
+    sync(){                                                   // called every frame: the clock, then what is shown
+      const w = performance.now(), d = Math.min(5, (w - lastW)/1000); lastW = w;
+      const r = paused || ended ? 0 : held ? 2*rate : rate;
+      timeOffset += (r - 1)*d*1000;
+      const ms = now(); if (ms >= ART_B && !ended){ ended = true; showUI(true); }
+      const f = (ms - ART_A)/span, t = (ms - ART_A)/1000, c = ART_CH.find(c => ms < c.b) || ART_CH[ART_CH.length - 1];
+      dot.style.left = tip.style.left = (f*100) + '%'; $('.thin i').style.width = (f*100) + '%';
+      ART_CH.forEach((ch, k) => { fills[k].style.width = Math.min(100, Math.max(0, (ms - ch.a)/(ch.b - ch.a)*100)) + '%'; segs[k].classList.toggle('cur', ch === c); });
+      $('.tm').innerHTML = `${fmt(t)} <span>/ ${fmt(span/1000)}</span>`; $('.chb').textContent = c.name + ' ›';
+      tip.innerHTML = `<b>${c.name}</b>${fmt(t)} · ${new Date(ms).toISOString().slice(11, 19)} UTC`;
+      $('.pp').innerHTML = ended ? '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg>' : paused ? PLAY : PAUSE;
+      $('.spd').textContent = (held ? 2*rate : rate) + 'x'; $('.cc').classList.toggle('on', caps);
+      const cap = caps && CAP.find(q => t >= q[0] && t < q[1]); $('.cap').textContent = cap ? cap[2] : '';
+      if (r !== 1 || el.classList.contains('drag')) touch();
+    } };
 })() : null;
 function goEclipse(){
   const A = astro(ECL_T0), m = A.moon, sn = A.sun;
