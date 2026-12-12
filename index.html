@@ -2108,7 +2108,7 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
     [1500, 1860, 'With these human eyes that have had twenty minutes to adjust to this darkness, this faint blue glow. A blue crescent.'],
     [1860, 2100, 'I’ve never seen anything like it.'] ];
   const css = document.createElement('style');
-  css.textContent = `#ap{position:fixed;inset:0;z-index:5;font:13px -apple-system,system-ui,Roboto,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+  css.textContent = `#ap{position:fixed;left:0;top:0;right:0;bottom:0;z-index:5;-webkit-touch-callout:none;font:13px -apple-system,system-ui,Roboto,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
 #ap .ui{position:absolute;inset:0;background:rgba(0,0,0,.35);transition:opacity .25s}#ap.off .ui{opacity:0;pointer-events:none}
 #ap button{all:unset;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff}
 #ap .top{position:absolute;top:calc(8px + env(safe-area-inset-top));left:12px;right:6px;display:flex;align-items:center;gap:4px}
@@ -2151,9 +2151,9 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
   const $ = q => el.querySelector(q), ui = $('.ui'), bar = $('.bar'), dot = $('.dot'), tip = $('.tip'), sheet = $('.sheet');
   const segs = [...el.querySelectorAll('.seg')], fills = segs.map(x => x.querySelector('i'));
   const PLAY = '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M8 5v14l11-7z"/></svg>', PAUSE = '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
-  let rate = 1, paused = false, held = false, caps = true, hideT = 0, lastW = performance.now(), ended = false;
-  const now = () => Math.min(ART_B, Math.max(ART_A, nowMs()));
-  const seek = ms => { ms = Math.min(ART_B, Math.max(ART_A, ms)); timeOffset = ms - Date.now(); ended = ms >= ART_B; touch(); };
+  let rate = 1, paused = false, held = false, caps = true, hideT = 0, lastW = performance.now(), ended = false, cur = ART_A, started = false, busy = false, shown = {};
+  const now = () => cur;
+  const seek = ms => { cur = Math.min(ART_B, Math.max(ART_A, ms)); timeOffset = cur - Date.now(); ended = cur >= ART_B; touch(); };
   const showUI = keep => { el.classList.remove('off'); clearTimeout(hideT); if (!keep && !paused && !ended) hideT = setTimeout(() => { if (!el.classList.contains('drag') && !sheet.classList.contains('open')) el.classList.add('off'); }, 3000); };
   const hideUI = () => { clearTimeout(hideT); el.classList.add('off'); };
   // taps, double taps and the long press, on the picture itself
@@ -2174,7 +2174,17 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
     tapSide = side; tapN = 1; tapT = t;
     clearTimeout(tapH); tapH = setTimeout(() => { el.classList.contains('off') ? showUI() : hideUI(); }, side ? 300 : 0);
   });
+  const letGo = () => { clearTimeout(pressT); held = false; down = null; $('.fast').classList.remove('show'); };
+  el.addEventListener('pointercancel', letGo); el.addEventListener('pointerleave', letGo); addEventListener('blur', letGo);
+  el.addEventListener('contextmenu', e => e.preventDefault());
   for (const t of ['pointermove', 'touchstart', 'touchmove', 'touchend', 'wheel', 'dblclick', 'click']) el.addEventListener(t, e => e.stopPropagation());
+  addEventListener('keydown', e => {                          // as on YouTube: space or K, the arrows, J and L, C for captions
+    const k = e.key.toLowerCase();
+    if (k === ' ' || k === 'k'){ if (ended){ seek(ART_A); paused = false; } else paused = !paused; }
+    else if (k === 'arrowleft' || k === 'j') seek(cur - 15e3); else if (k === 'arrowright' || k === 'l') seek(cur + 15e3);
+    else if (k === 'c') caps = !caps; else return;
+    e.preventDefault(); showUI();
+  }, true);
   // the buttons
   el.querySelectorAll('.sk').forEach(b => b.addEventListener('click', () => { seek(now() + 1000*b.dataset.d); showUI(); }));
   $('.pp').addEventListener('click', () => { if (ended){ seek(ART_A); paused = false; } else paused = !paused; showUI(); });
@@ -2192,20 +2202,24 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
   showUI();
   setInterval(() => artPlayer && artPlayer.sync(), 100);    // (kept going between redraws, which come only every couple of seconds while still)
   return {
-    sync(){                                                   // called every frame: the clock, then what is shown
-      const w = performance.now(), d = Math.min(5, (w - lastW)/1000); lastW = w;
+    get busy(){ return busy; }, seek,
+    sync(fromDraw){                                           // the clock, then what is shown
+      if (fromDraw) started = true;                           // (the clock starts with the first picture, not while loading)
+      const w = performance.now(), d = started ? Math.min(0.5, (w - lastW)/1000) : 0; lastW = w;
       const r = paused || ended ? 0 : held ? 2*rate : rate;
-      timeOffset += (r - 1)*d*1000;
-      const ms = now(); if (ms >= ART_B && !ended){ ended = true; showUI(true); }
+      cur = Math.min(ART_B, Math.max(ART_A, cur + r*d*1000)); timeOffset = cur - Date.now();
+      const ms = cur; if (ms >= ART_B && !ended){ ended = true; showUI(true); }
       const f = (ms - ART_A)/span, t = (ms - ART_A)/1000, c = ART_CH.find(c => ms < c.b) || ART_CH[ART_CH.length - 1];
-      dot.style.left = tip.style.left = (f*100) + '%'; $('.thin i').style.width = (f*100) + '%';
+      const set = (k, v, fn) => { if (shown[k] !== v){ shown[k] = v; fn(v); } };
+      const bw = bar.clientWidth || 1, tl = Math.min(bw - 70, Math.max(70, f*bw));
+      dot.style.left = (f*100) + '%'; tip.style.left = tl + 'px'; $('.thin i').style.width = (f*100) + '%';
       ART_CH.forEach((ch, k) => { fills[k].style.width = Math.min(100, Math.max(0, (ms - ch.a)/(ch.b - ch.a)*100)) + '%'; segs[k].classList.toggle('cur', ch === c); });
-      $('.tm').innerHTML = `${fmt(t)} <span>/ ${fmt(span/1000)}</span>`; $('.chb').textContent = c.name + ' ›';
-      tip.innerHTML = `<b>${c.name}</b>${fmt(t)} · ${new Date(ms).toISOString().slice(11, 19)} UTC`;
-      $('.pp').innerHTML = ended ? '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg>' : paused ? PLAY : PAUSE;
-      $('.spd').textContent = (held ? 2*rate : rate) + 'x'; $('.cc').classList.toggle('on', caps);
-      const cap = caps && CAP.find(q => t >= q[0] && t < q[1]); $('.cap').textContent = cap ? cap[2] : '';
-      if (r !== 1 || el.classList.contains('drag')) touch();
+      set('tm', fmt(t), v => { $('.tm').innerHTML = `${v} <span>/ ${fmt(span/1000)}</span>`; tip.innerHTML = `<b>${c.name}</b>${v} · ${new Date(ms).toISOString().slice(11, 19)} UTC`; });
+      set('ch', c.name, v => { $('.chb').textContent = v + ' ›'; });
+      set('pp', ended ? 2 : paused ? 1 : 0, v => { $('.pp').innerHTML = v === 2 ? '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg>' : v ? PLAY : PAUSE; });
+      set('spd', (held ? 2*rate : rate) + 'x', v => { $('.spd').textContent = v; }); set('cc', caps, v => $('.cc').classList.toggle('on', v));
+      const cap = caps && CAP.find(q => t >= q[0] && t < q[1]); set('cap', cap ? cap[2] : '', v => { $('.cap').textContent = v; });
+      busy = !!r && (r !== 1 || (ART.turn > 0 && ART.turn < 1));
     } };
 })() : null;
 function goEclipse(){
@@ -2804,8 +2818,8 @@ function draw(s, now, still){
       const ms = nowMs(); if (ms > ART_B){ timeOffset -= ms - ART_B; S = astro(ART_B); S.wx = weather(ART_B); }
       if (ms < ART_A){ timeOffset += ART_A - ms; S = astro(ART_A); S.wx = weather(ART_A); }
     }
-    pose = artPose(); if (ART.turn > 0 && ART.turn < 1){ dirty = true; lastInteract = now; }
-    artPlayer && artPlayer.sync();
+    artPlayer && artPlayer.sync(true);
+    pose = artPose();
   }
   const v = view();
   DETAIL.update(v);
@@ -2826,7 +2840,7 @@ function draw(s, now, still){
   const artEye = ART && ART.mode === 'eclipse' ? (nowMs() - ART_A)/480e3 : 2;   // (the cones' recovery: 8 minutes)
   if (artEye < 1){                                           // "a black hole": still bleached by the Sun, then slowly recovering
     const x = Math.max(0, Math.min(1, (artEye - 0.19)/0.81)), e = x*x*(3 - 2*x);
-    logLa = 5.5 + (Math.min(targetLogLa, 5.5) - 5.5)*e; bleach = logLa; dirty = true; lastInteract = now;
+    logLa = 5.5 + (Math.min(targetLogLa, 5.5) - 5.5)*e; bleach = logLa;   // (redrawn sharp, as often as the eye adapts: see frame)
   } else if (!freezeLa){
     if (targetLogLa > logLa){ logLa += (targetLogLa - logLa)*(1 - Math.exp(-dt/0.35)); }
     else {
@@ -2873,7 +2887,7 @@ function frame(now){
     if (spin.w*16 > 0.03*CSS_PIX*Math.min(1, alt/bodyRad())){ rotateCam(spin.axis, spin.w*dtf); spin.w *= Math.pow(0.93, dtf/16); touch(); }
     else spin = null;
   }
-  const adapting = Math.abs(targetLogLa - logLa) > 0.01;
+  const adapting = Math.abs(targetLogLa - logLa) > 0.01 || !!(artPlayer && artPlayer.busy);
   if (stillAt){                                                       // how long did the last still picture take the GPU?
     stillCost = now - stillAt; stillAt = 0;
     if (stillCost > 220) stillScale = Math.max(Math.min(stillScale, Math.max(scale, scaleFor(1.0e6))), stillScale*0.8);   // too heavy: ease off
@@ -3206,7 +3220,7 @@ window.__earth = { get detail(){ return DETAIL.state(); }, get alt(){return alt;
   twist(a){ rotateCam(R[2], a); touch(); }, zoom(f){ setAlt(alt*f); touch(); }, tilt(d){ tiltBy(d); touch(); },
   faceDirOff(d, deg){ const b = norm(d); const ax = norm(cross(b,[0,1,0])); this.faceDir(rot(b, ax, deg*D2R)); },
   faceDir(d){ R = northUp(norm(d)); touch(); },
-  get S(){return S;}, get La(){return Math.pow(10, logLa);}, setTime(ms){ timeOffset = ms - Date.now(); touch(); }, toMoon(a){ crossTo('moon', moonArrival(), a, 0); }, get sunNow(){ return S.sun; }, get target(){return Math.pow(10,targetLogLa);}, setLa(v){logLa=targetLogLa=bleach=Math.log10(v); freezeLa=true; touch();},
+  get S(){return S;}, get La(){return Math.pow(10, logLa);}, setTime(ms){ timeOffset = ms - Date.now(); artPlayer && artPlayer.seek(ms); touch(); }, toMoon(a){ crossTo('moon', moonArrival(), a, 0); }, get sunNow(){ return S.sun; }, get target(){return Math.pow(10,targetLogLa);}, setLa(v){logLa=targetLogLa=bleach=Math.log10(v); freezeLa=true; touch();},
   get focus(){return focus;}, get flying(){return !!flight;}, get black(){return black;}, get tiltMax(){return tiltMax();}, tap: doubleTap, home: goHome,
   ll(x, y){ const G = spot(x, y); return G && [Math.asin(G[1])/D2R, Math.atan2(G[0], G[2])/D2R]; },
   proj(d, isPoint){ const v = view(); const r = isPoint ? sub(d, v.cam) : d; const z = -dot(r, v.vb); return z > 0 ? [dot(r, v.vr)/z/CSS_PIX, dot(r, v.vu)/z/CSS_PIX] : null; },
