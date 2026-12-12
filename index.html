@@ -1534,7 +1534,7 @@ function weather(ms){
 /* ------------------------------------------------------------------ the eye */
 // Angle each CSS pixel covers when the phone is held ~30 cm away, so the screen acts as a true window.
 const coarse = matchMedia('(pointer:coarse)').matches;
-const CSS_PIX = coarse ? 1/(153*11.8) : 1/(96*24);
+let CSS_PIX = coarse ? 1/(153*11.8) : 1/(96*24); const CSS_PIX0 = CSS_PIX;
 const KM = 1/6378.137, MIN_ALT = 13*KM, MAX_ALT = 120;
 let logLa = Math.log10(500), targetLogLa = logLa, freezeLa = false, blackTarget = 0, black = 0, bleach = logLa;
 // Schaefer (1990) threshold illuminance for a point source against background luminance B (cd/m²)
@@ -1999,14 +1999,14 @@ let S = null, timeOffset = 0;
 const ECL_T0 = Date.parse('2026-08-12T18:28:00Z');
 const linkAt = (() => { const q = new URLSearchParams(location.search);
   if (q.has('eclipse')) return { t: ECL_T0 - 30e3, eclipse: true };
-  if (q.has('artemis')) return { t: Date.parse({ earthset: '2026-04-06T22:38:00Z', earthshine: '2026-04-07T00:58:00Z', start: '2026-04-07T00:31:00Z' }[q.get('artemis')] || '2026-04-07T00:38:00Z'), eclipse: false };
+  if (q.has('artemis')) return { t: Date.parse({ earthset: '2026-04-06T22:38:00Z', earthshine: '2026-04-07T00:58:00Z', start: '2026-04-07T00:31:00Z' }[q.get('artemis')] || '2026-04-07T00:58:00Z'), eclipse: false };
   const t = Date.parse(q.get('at') || ''); return isNaN(t) ? null : { t, eclipse: false }; })();
 if (linkAt) timeOffset = linkAt.t - Date.now();
 // ?artemis: the Artemis II flyby of the Moon, 6-7 April 2026, from the Orion capsule's window. The capsule follows its
 // real path (JPL Horizons, spacecraft -1024: Moon-centred positions every 10 minutes, smoothly joined). That path is
 // set against the Moon's own directions to the Earth and the Sun at the same moments (also from Horizons), so the
 // eclipse and the Earthset happen when, and as, they did - whatever the app's own small errors in placing the Moon.
-//   ?artemis            the total eclipse, opened three minutes in, the eye already at home in the dark
+//   ?artemis            the total eclipse, opened half way through, the eye already at home in the dark
 //                       (?artemis=start opens it four minutes before, while the Sun still shows): the Sun goes behind the Moon at about 00:35 UTC on 7 April (20:35 in
 //                       Houston's time zone, Eastern Daylight) and stays hidden for about 53 minutes. Looking at the Moon.
 //   ?artemis=earthset   the crescent Earth sinking behind the Moon's edge, about two hours before.
@@ -2032,7 +2032,12 @@ function artPose(){
   const cam = add(S.moon, sc(map(A.o), 1/6378.137));
   // Looking at the Earth for the Earthset; for the eclipse, toward the Sun: the Moon is twenty times wider than it
   // looks from home and fills most of the window, and the Sun sits just behind its edge, where the ring was seen.
-  let look = ART.mode === 'earthset' ? norm(sc(cam, -1)) : norm(sub(sc(S.sun, AU_ER), cam));
+  // For the eclipse the whole Moon is shown, as in the crew's photographs: from there it is nearly 20 degrees wide,
+  // far more than a phone held at arm's length covers at true size, so the view is widened until the Moon fills
+  // about half the screen's width (as a wide lens would). The other views stay at true size.
+  let look = ART.mode === 'earthset' ? norm(sc(cam, -1)) : norm(sub(S.moon, cam));
+  const rM = Math.asin(RMOON_J/len(sub(S.moon, cam)));
+  CSS_PIX = ART.mode === 'earthshine' || ART.mode === 'earthset' ? CSS_PIX0 : Math.max(CSS_PIX0, 2*rM/(0.5*Math.min(innerWidth, 1.6*innerHeight)));
   if (ART.mode === 'earthshine'){                            // the Moon's edge on the Earth's side, lit only by the Earth
     const m = norm(sub(S.moon, cam)), e = norm(sc(cam, -1)), side = norm(sub(e, sc(m, dot(e, m)))), r = Math.asin(RMOON_J/len(sub(S.moon, cam)));
     look = norm(add(sc(m, Math.cos(r*0.8)), sc(side, Math.sin(r*0.8))));
@@ -2364,7 +2369,7 @@ function uniforms(v, w, h, pix, mode){
   gl.uniform4fv(U.uGd, gd); gl.uniform3fv(U.uGc, gc); gl.uniform1i(U.uGn, window.__noGlare ? 0 : S.glare.length);
   const La = Math.pow(10, logLa);
   const sig = Math.max(0.6*La, 5e-3);
-  gl.uniform1f(U.uSigma, sig); gl.uniform1f(U.uBlack, mode === 1 ? 0 : Math.min(black, 0.08*5.67*sig));
+  gl.uniform1f(U.uSigma, sig); gl.uniform1f(U.uBlack, mode === 1 ? 0 : Math.min(black, (ART && ART.black ? 0.5 : 0.08)*5.67*sig));
   gl.uniform1f(U.uScot, Math.min(0.92, Math.max(0, (Math.log10(3) - logLa)/3)));
   { const dt_ = new Date(nowMs()), mo = dt_.getUTCMonth(), dim = new Date(Date.UTC(dt_.getUTCFullYear(), mo + 1, 0)).getUTCDate();
     const f = mo + (dt_.getUTCDate() - 1 + dt_.getUTCHours()/24)/dim - 0.5, m0 = Math.floor(f);
@@ -2581,6 +2586,17 @@ function lumDigest(){
     const LaBody = Math.max(0.25*LD*Math.pow(Math.min(Lw, LD)/LD, 0.8)*Math.max(1, Lw/LD), body >= 1 && cntNS ? sumNS/cntNS : 0);
     La = Math.exp(Math.log(LaField)*(1 - body) + Math.log(Math.max(LaBody, LaField))*body); }
   else La = LaField;
+  if (ART && (ART.mode === 'eclipse' || ART.mode === 'start') && S){
+    // Looking at the eclipse the eye rests on the bright ring at the Moon's edge, not on the average of the whole
+    // window, and sets its level by it: so the ring is the brightest thing, and the glow fades from it into a black,
+    // starry sky - as the crew's photographs and words have it - rather than lighting the whole view grey.
+    const c = view().cam, m = sub(S.moon, c), dm = len(m), rM = Math.asin(RMOON_J/dm);
+    const rho = Math.max(1, (rM - Math.acos(Math.min(1, dot(sc(m, 1/dm), S.sun))))/S.sunRad);
+    const Kc = 1.425*Math.pow(rho, -7) + 2.565*Math.pow(rho, -17), Fc = rho < 20 ? 0.0532*Math.pow(rho, -2.5) : 2.97e-5*Math.pow(rho/20, -2.2);
+    const Lz = r => { const q = r/S.sunRad; return S.Esun/(Math.PI*S.sunRad*S.sunRad)*1e-6*(1.425*Math.pow(q, -7) + 2.565*Math.pow(q, -17) + (q < 20 ? 0.0532*Math.pow(q, -2.5) : 2.97e-5*Math.pow(q/20, -2.2))); };
+    La = Math.max(La, 0.6*Lz(rho*S.sunRad));
+    ART.black = 0.8*Lz(4.5*rM);                             // (the faint glow a Moon's width out is the eye's black: it fades into the dark)
+  }
   targetLogLa = Math.log10(Math.min(3e6, Math.max(1e-5, La)));   // cones adapt (bleach) up to ~1e6-1e7 cd/m²
   // Contrast constancy: the eye discounts an even veil (the air's blue haze over the whole disc), much as
   // calibrated imagery sets the darkest real surface as black. Black point = 55% of the 5th-percentile
@@ -2588,6 +2604,7 @@ function lumDigest(){
   if (surfY.length > 0.03*N || (body >= 1 && surfY.length >= 8)){ surfY.sort((a, b) => a - b); blackTarget = 0.55*surfY[Math.floor(surfY.length*0.05)]; }
   else blackTarget = 0;
   if (blackTarget > 0 && cntW && blackTarget < 1e-4*sumW2/sumW) blackTarget = 0;
+  if (ART && ART.black) blackTarget = ART.black;
 }
 function draw(s, now, still){
   quality = still !== false;

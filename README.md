@@ -113,7 +113,7 @@ The newest edition of the imagery is free for non-commercial use with attributio
 The screen has no buttons, so other moments are reached by link:
 
 - `?eclipse`: the total eclipse of 12 August 2026, from 35 km above northern Spain, looking toward the eclipsed Sun half a minute before the Moon's shadow arrives. The shadow passes at its real speed, about 2 km a second.
-- `?artemis`: the Artemis II crew's total eclipse behind the Moon, from Orion's real path (JPL Horizons), opened three minutes into totality (00:38 UTC, 7 April 2026) with the ring already showing. `?artemis=start` opens it four minutes before the Sun disappears instead.
+- `?artemis`: the Artemis II crew's total eclipse behind the Moon, from Orion's real path (JPL Horizons), opened half way through totality (00:58 UTC, 7 April 2026). The whole Moon is shown (it is nearly 20 degrees wide from there, so the view is widened as a wide lens would), with the ring at its edge fading into a black, starry sky and the Earth-lit edge faintly showing. `?artemis=start` opens it four minutes before the Sun disappears instead.
 - `?artemis=earthset`: the crescent Earth setting behind the Moon's edge, 6 April 2026 at about 22:40 UTC.
 - `?artemis=earthshine`: the Moon's edge on the Earth's side during totality, lit only by light from the Earth.
 - `?at=2027-08-02T10:00Z`: any date and time; the clock runs on from there.
