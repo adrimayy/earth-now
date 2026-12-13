@@ -2072,7 +2072,8 @@ function artCam(ms, A){
 // The flight in chapters, on its own clock, so that it can be skipped and dragged through like a video and look the
 // same whichever way a moment is reached. Times are UTC, from the mission events listed with the tracking data.
 // `rate` is the pace of each chapter when the speed is left on Auto: the long coasts run fast, the events slower, and
-// the eclipse in real time (the eye's slow recovery is the point of it).
+// the eclipse in under four minutes: its first minute in real time (the eye coming back from the Sun), the rest at
+// 12x to 30x - the eye keeps the flight's clock, so its twenty minutes of dark adaptation still happen, only faster.
 // The eclipse: the crew wore eclipse glasses until the Sun was gone, so their eyes were not dazzled: the Moon was "a
 // hole in the universe" for a moment, and "seconds after the sun set behind the moon, you can see earthshine", with the
 // corona "a halo almost around the entire moon". The faint blue of the Earth-lit craters is for eyes that "have had
@@ -2086,9 +2087,9 @@ const ART_CH = [
   { name: 'Approach', a: Date.parse('2026-04-06T05:38:00Z'), rate: 1800 },
   { name: 'Far side', a: Date.parse('2026-04-06T22:00:00Z'), rate: 120 },
   { name: 'Black hole', a: Date.parse('2026-04-07T00:35:15Z'), rate: 1, ecl: 1 },
-  { name: 'The ring', a: Date.parse('2026-04-07T00:36:15Z'), rate: 1, ecl: 1 },
-  { name: 'Blue craters', a: Date.parse('2026-04-07T00:55:15Z'), rate: 1, ecl: 1 },
-  { name: 'Sun returns', a: Date.parse('2026-04-07T01:24:00Z'), rate: 1, ecl: 1 },
+  { name: 'The ring', a: Date.parse('2026-04-07T00:36:15Z'), rate: 15, ecl: 1 },
+  { name: 'Blue craters', a: Date.parse('2026-04-07T00:55:15Z'), rate: 30, ecl: 1 },
+  { name: 'Sun returns', a: Date.parse('2026-04-07T01:24:00Z'), rate: 12, ecl: 1 },
   { name: 'Leaving the Moon', a: Date.parse('2026-04-07T01:30:00Z'), rate: 1800 },
   { name: 'Coast home', a: Date.parse('2026-04-07T16:23:00Z'), rate: 7200 },
   { name: 'Final approach', a: Date.parse('2026-04-10T20:00:00Z'), rate: 300 } ];
