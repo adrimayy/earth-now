@@ -56,6 +56,7 @@ uniform sampler2D tDay, tLights, tTopo, tRug, tWater, tMoon, tMW, tCloud, tSeaso
 // Ground detail (optional, streamed): satellite photographs of the ground, 5 km down to 19 m a pixel, kept as a
 // stack of pictures round the spot being looked at - each level twice as sharp as the one before and half as wide.
 uniform highp sampler2DArray tTile, tTileOK;              // the levels; and which of their tiles have arrived
+uniform sampler2D tHt; uniform vec4 uHt; uniform float uHtL, uHtMin;   // close-up heights: a patch of ground in metres; its corner and scale in map coordinates (z <= 0: none); log2 of its values per radian; one of its values in height-map texels
 uniform vec3 uTileWin[10];                                  // per level: the window's first tile (x, y), tiles round the world
 uniform vec4 uTile; uniform float uTileBody;             // (uTileBody: which body the pictures are of - 0 the Earth, 1 the Moon)                                        // levels in use (0: none), tiles across a window, tiles down, log2(level 0's pixel in radians / sharpness bias)
 uniform vec3 uEcl;                   // north pole of the plane of the planets (ecliptic)
@@ -394,12 +395,31 @@ float terrDetail(vec3 d, float oct){                       // zero mean; rms 1 w
   }
   return s;
 }
+// Close-up heights. The app's own height map has one value every 5 km: an island or a ridge is a few values, a coast
+// a row of steps. Where the eye is near the ground, a patch of far finer heights (tens of metres: NASA/USGS and
+// other open surveys, as tiled by Mapzen "Terrain Tiles" on AWS) is fetched for the ground in view and used in the
+// map's place, fading into it at the patch's edge. htPatch: that height in metres, and how far it holds (0..1).
+float htPatch(vec2 uv, float lod, out float w){
+  w = 0.0; if (uHt.z <= 0.0) return 0.0;
+  float du = uv.x - uHt.x; du -= floor(du + 0.5);
+  vec2 q = vec2(du, uv.y - uHt.y)*uHt.zw;
+  w = smoothstep(0.0, 0.08, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
+  if (w <= 0.0) return 0.0;
+  if (lod > 90.0) return textureLod(tHt, q, 5.0).r;          // (lod 99: a broad look, for 'is there land about')
+  float lp = max(lod + uHtL - log2(TEXR), 0.0);
+  w *= 1.0 - smoothstep(5.0, 7.0, lp);                       // a look broader than a sixteenth of the patch is the height map's to answer
+  return w > 0.0 ? textureLod(tHt, q, lp).r : 0.0;
+}
+float mapH(vec2 uv, float lod, out float w){               // the height map, or the close-up heights where there are any (Earth radii)
+  float h = textureLod(tTopo, uv, lod).r*HS, hp = htPatch(uv, lod, w);
+  return w > 0.0 ? mix(h, max(hp, 0.0)/6378137.0, w) : h;
+}
 float terrH(vec3 d, float lod, float oct){                 // ground height above the ellipsoid, Earth radii
   vec2 uv = uvOf(d);
-  float h = textureLod(tTopo, uv, lod).r*HS;
-  if (oct > 0.0 && h > 0.0){
+  float hw, h = mapH(uv, lod, hw);
+  if (oct > 0.0 && h > 0.0 && hw < 1.0){                    // (the invented fine relief is for where the real one is not known)
     float rg = max(textureLod(tRug, uv, 0.0).r*RS - 1.6e-6, 0.0);   // minus the map's own ~10 m rounding noise
-    if (rg > 0.0) h += rg*min(1.0, h/(2.5*rg))*terrDetail(d, oct);
+    if (rg > 0.0) h += (1.0 - hw)*rg*min(1.0, h/(2.5*rg))*terrDetail(d, oct);
   }
   return h;
 }
@@ -408,32 +428,42 @@ float terrH(vec3 d, float lod, float oct){                 // ground height abov
 // from there it walks forward by a fraction of its clearance (safe for slopes up to ~50 deg) with the fine relief.
 float terrMarch(vec3 ro, vec3 rd, float ta, float tb, float pix, float oct, bool closed, float M){   // M: reach of the fine relief here
   float n1 = clamp(ceil((tb - ta)/(2.0*ta*pix)), 6.0, uQ > 0.5 ? 24.0 : 14.0);       // no finer than ~2 pixels
-  float dt = (tb - ta)/n1, lod = max(log2(dt*TEXR) - 1.0, log2(max(ta*pix*TEXR, 1.0)));
-  float tz = -1.0, te = tb, t = ta;
+  // The steps start short and lengthen with distance (as the square of the count): a hill near the eye is narrow
+  // along the ray and wide on the screen, a far one the other way round; even steps strode over the near ones and
+  // left bands of the ground behind showing through them. Each step reads the heights smoothed to its own length.
+  n1 = min(n1 + 2.0, uQ > 0.5 ? 24.0 : 16.0);
+  float tz = -1.0, te = tb, t = ta, tp = ta;
   for (int i = 0; i <= 24; i++){
     if (float(i) > n1) break;
+    float sI = float(i)/n1; t = ta + (tb - ta)*sI*sI;
+    float lod = max(log2(max(t - tp, 1e-9)*TEXR) - 1.0, log2(max(t*pix*TEXR, uHtMin)));
     vec3 q = ro + rd*t;
-    float c = altE(q) - textureLod(tTopo, uvOf(geoN(q)), lod).r*HS;
-    if (tz < 0.0){ if (c < M) tz = max(t - dt, ta); }
-    if (tz >= 0.0 && c < -M){ te = t; closed = true; break; }
-    t += dt;
+    float hwq, c = altE(q) - mapH(uvOf(geoN(q)), lod, hwq);
+    float Ms = M + 0.1*(t - tp);                             // (a long step's smoothed heights hide that much more relief)
+    if (tz < 0.0){ if (c < Ms) tz = tp; }
+    if (tz >= 0.0 && c < -Ms){ te = t; closed = true; break; }
+    tp = t;
   }
   if (tz < 0.0) return -1.0;
-  float a = tz, c = 1.0; t = tz;
+  float a = ta, c = 1.0; t = tz;                             // (a: the last place known to be above ground)
   int n2 = uQ > 0.5 ? 18 : 10;
   for (int i = 0; i < 18; i++){
     if (i >= n2) break;
     vec3 q = ro + rd*t;
-    c = altE(q) - terrH(geoN(q), log2(max(t*pix*TEXR, 1.0)), min(oct, 1.5));
+    c = altE(q) - terrH(geoN(q), log2(max(t*pix*TEXR, uHtMin)), min(oct, 1.5));
     if (c < 0.0) break;
     a = t; t += max(0.55*c, 0.75*t*pix);
     if (t >= te){ t = te; c = closed ? -1.0 : 1.0; break; }
   }
-  if (c >= 0.0) return c < (uQ > 0.5 ? 2.0 : 6.0)*t*pix ? t : -1.0;   // out of steps while skimming the ground: call it touched
   float b = t;
-  for (int k = 0; k < 4; k++){
+  if (c >= 0.0){                                             // out of steps while skimming the ground: call it touched -
+    if (c < (uQ > 0.5 ? 2.0 : 6.0)*t*pix) return t;
+    if (!closed) return -1.0;                                //  or, on ground steep enough to outlast the steps, look for the crossing
+    b = te;                                                  //  between here and where the ray was found below ground
+  }
+  for (int k = 0; k < 6; k++){
     float m = 0.5*(a + b); vec3 q = ro + rd*m;
-    if (altE(q) - terrH(geoN(q), log2(max(m*pix*TEXR, 1.0)), oct) < 0.0) b = m; else a = m;
+    if (altE(q) - terrH(geoN(q), log2(max(m*pix*TEXR, uHtMin)), oct) < 0.0) b = m; else a = m;
   }
   return 0.5*(a + b);
 }
@@ -441,7 +471,8 @@ float terrMarch(vec3 ro, vec3 rd, float ta, float tb, float pix, float oct, bool
 // The point and the terrain it is tested against are taken from the same smoothed model of the ground,
 // so a slope never shadows itself by accident.
 float terrShadow(vec3 p, vec3 n, float sinE, float pixLod){
-  float lodS = max(pixLod, 1.0);
+  float wS = 0.0; if (uHt.z > 0.0) htPatch(uvOf(n), 99.0, wS);
+  float lodS = max(pixLod, mix(1.0, log2(uHtMin) + 1.0, wS));   // (where the fine heights are, shadows are cast by them)
   vec3 p0 = p + n*(terrH(n, lodS, 0.0) - altE(p) + 40.0/6378137.0);   // cast shadows come from the mapped relief only
   float L = min(6.0*KM/max(sinE, 0.06), 90.0*KM), sh = 1.0;
   for (int k = 1; k <= 8; k++){
@@ -637,6 +668,8 @@ void main(){
       if (tb > ta && 4.0*KM*sqrt(max(1.0 - mv*mv, 0.0)) > 0.75*ta*uPix){
         vec3 pa = ro + rd*ta, pm = ro + rd*0.5*(ta + tb);
         float land = textureLod(tTopo, uvOf(n), 6.0).r + textureLod(tTopo, uvOf(geoN(pa)), 6.0).r + textureLod(tTopo, uvOf(geoN(pm)), 5.0).r;
+        if (uHt.z > 0.0){ float w1, w2, w3;                    // (an island too small for the height map still has relief close up)
+          land += max(htPatch(uvOf(n), 99.0, w1), 0.0) + max(htPatch(uvOf(geoN(pa)), 99.0, w2), 0.0) + max(htPatch(uvOf(geoN(pm)), 99.0, w3), 0.0) > 30.0 ? 1.0 : 0.0; }
         if (land > 0.002){
           nearT = true;
           float octM = clamp(log2((1.0/TF)/(ta*uPix*4.0)) + 1.0, 0.0, 3.0);
@@ -666,6 +699,11 @@ void main(){
   // South of 66 S everything within a couple of hundred metres of sea level that is not sea - by the coastline map, or
   // because the height map has it standing above the water (the two disagree in places) - is such ice; rock there
   // stands higher.
+  if (uHt.z > 0.0){                                          // close up, the shore is where the fine heights meet sea level
+    float du = uv.x - uHt.x; du -= floor(du + 0.5);
+    vec2 q = vec2(du, uv.y - uHt.y)*uHt.zw; float hw = smoothstep(0.0, 0.08, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
+    if (hw > 0.0) water = mix(water, 1.0 - smoothstep(-1.0, 1.5, textureGrad(tHt, q, dx*uHt.zw, dy*uHt.zw).r), hw);
+  }
   float hS = textureGrad(tTopo, uv, dx, dy).r*6400.0;
   float shelf = (1.0 - smoothstep(-66.0, -62.0, degrees(asin(clamp(n.y, -1.0, 1.0)))))*(1.0 - smoothstep(150.0, 350.0, hS))
               * max(1.0 - water, smoothstep(5.0, 20.0, hS));
@@ -731,9 +769,11 @@ void main(){
   vec3 east = vec3(cos(lon), 0.0, -sin(lon));
   vec3 north = vec3(-sin(lat)*sin(lon), cos(lat), -sin(lat)*cos(lon));
   // surface normal from the real slope of the ground (rise over run, both in Earth radii: true scale)
-  float lodT = log2(max(fp*TEXR, 1.0));
+  float wT = 0.0; if (uHt.z > 0.0) htPatch(uvOf(n), 99.0, wT);
+  float minT = mix(1.0, uHtMin, wT);                         // the finest step the heights here can answer: a height-map texel, or a close-up value
+  float lodT = log2(max(fp*TEXR, minT));
   float octT = clamp(log2((1.0/TF)/(fp*4.0)) + 1.0, 0.0, 3.0);  // an octave joins in once its cells span ~4 pixels
-  float eT = 1.2*max(fp, 1.0/TEXR);
+  float eT = 1.2*max(fp, minT/TEXR);
   float hg = terrH(n, lodT, octT);                            // ground height here
   vec2 sl = vec2(terrH(normalize(n + east*eT), lodT, octT) - hg, terrH(normalize(n + north*eT), lodT, octT) - hg)/eT;
   sl *= smoothstep(0.0012, 0.005, length(sl));                // slopes within the map's 25 m rounding count as flat
@@ -1321,7 +1361,7 @@ function program(vs, fs){ const p = gl.createProgram(); gl.attachShader(p, sh(gl
 const P = program(VS, FS), SP = program(SVS, SFS), CP = program(VS, CFS);
 function locs(p, names){ const o = {}; for (const n of names) o[n] = gl.getUniformLocation(p, n); return o; }
 const U = locs(P, ['uMode','uRes','uPix','uCam','uVR','uVU','uVB','uSun','uEsun','uSunRad','uDec','uMoon','uMX','uMY','uMZ',
-  'uEmoon','uEearth','uW2G','uGd','uGc','uGn','uSigma','uScot','uBlack','uTileBody','uFlow','uOff','uStorm','tDay','tLights','tTopo','tWater','tMoon','tMW','tCloud','tSeason','tLive','uTops','tMoonH','tMoonB','uMoonHi','uKp','uEcl','uMonth','uLive','uLiveAge','tRug','uNoCloud','uTexR','uQ','tTile','tTileOK','uTile','uTileWin']);
+  'tHt','uHt','uHtL','uHtMin','uEmoon','uEearth','uW2G','uGd','uGc','uGn','uSigma','uScot','uBlack','uTileBody','uFlow','uOff','uStorm','tDay','tLights','tTopo','tWater','tMoon','tMW','tCloud','tSeason','tLive','uTops','tMoonH','tMoonB','uMoonHi','uKp','uEcl','uMonth','uLive','uLiveAge','tRug','uNoCloud','uTexR','uQ','tTile','tTileOK','uTile','uTileWin']);
 const CU = locs(CP, ['tScene','uRes','uSub','uMax','uTexel','uBlur']);
 const SU = locs(SP, ['uJ2W','uCam','uVR','uVU','uVB','uPix','uRes','uEth','uPx','uMoon']);
 const LP = program(LVS, LFS), LU = locs(LP, ['uCam','uVR','uVU','uVB','uPix','uW','uRes']);
@@ -2659,6 +2699,83 @@ function glareAt(px, py, c){                            // c: the small picture 
 // the finest) are fetched for the spot being looked at and kept as ten pictures, each twice as sharp as the last and
 // half as wide (see tileLevel in the shader). Everything about them is optional: with no connection, a slow server or
 // a phone that cannot hold them, the app shows what it always has.
+// Close-up heights (see htPatch in the shader). One square patch of ground, 1024 values a side, laid out by latitude
+// and longitude round the spot the eye is looking at, at about the fineness of a screen pixel there (no finer than
+// ~20 m). It is put together from "terrarium" height tiles (Web Mercator PNGs: metres = R*256 + G + B/256 - 32768),
+// resampled here, given its own smaller copies for distant use, and handed to the shader as one picture. A new
+// patch is made when the view has moved well off the old one or needs a different fineness. Nothing is fetched from
+// high up (a pixel there is wider than the app's own 5 km map can be bettered by), nor while the flight plays fast.
+const HT = (() => {
+  const URL0 = window.__htURL || 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+  const N = 1024, R2D = 180/Math.PI, tiles = new Map();
+  let tex = null, box = null, busy = false, fails = 0, made = 0, cur = [0, 0, 0, 0], curL = 0, lastH = null;
+  let off = new URLSearchParams(location.search).get('heights') === '0';                 // (?heights=0: without them; and never where ground detail is turned off)
+  try { if (/[?&]detail=0/.test(location.search) || localStorage.getItem('detail') === '0') off = true; } catch (e){}
+  const half = (() => { const f = new Float32Array(1), u = new Uint32Array(f.buffer); return v => { f[0] = v; const x = u[0], s = (x >> 16) & 0x8000, e = ((x >> 23) & 0xff) - 112, m = x & 0x7fffff;
+    return e <= 0 ? s : e >= 31 ? s | 0x7c00 : s | (e << 10) | (m >> 13); }; })();
+  const getTile = (z, x, y) => { const k = z + '/' + x + '/' + y; if (tiles.has(k)) return tiles.get(k);
+    const pr = new Promise(res => { const im = new Image(); im.crossOrigin = 'anonymous';
+      im.onload = () => { try { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, 256, 256);
+        const d = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(65536); for (let i = 0; i < 65536; i++) h[i] = d[4*i]*256 + d[4*i + 1] + d[4*i + 2]/256 - 32768; res(h); } catch (e){ fails++; res(null); } };
+      im.onerror = () => { fails++; res(null); };
+      im.src = URL0.replace('{z}', z).replace('{x}', ((x % (1 << z)) + (1 << z)) % (1 << z)).replace('{y}', y); });
+    tiles.set(k, pr); if (tiles.size > 400) tiles.delete(tiles.keys().next().value); return pr; };
+  async function build(w){
+    busy = true;
+    try {
+      const n = 1 << w.z, my = lat => (1 - Math.asinh(Math.tan(lat/R2D))/Math.PI)/2*n*256, mx = lon => (lon + 180)/360*n*256;
+      const x0 = Math.floor(mx(w.lon0)/256), x1 = Math.floor(mx(w.lon0 + N*w.dlon)/256), y0 = Math.floor(my(w.lat0)/256), y1 = Math.floor(my(w.lat0 - N*w.dlat)/256);
+      if ((x1 - x0 + 1)*(y1 - y0 + 1) > 120) return;
+      const jobs = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push(getTile(w.z, x, y).then(h => [x, y, h]));
+      const got = await Promise.all(jobs), T = new Map(got.map(g => [g[0] + '/' + g[1], g[2]]));
+      if (got.filter(g => g[2]).length < 0.6*got.length) return;         // (not enough arrived: keep what there is)
+      const H = new Float32Array(N*N), at = (px, py) => { const tx = Math.floor(px/256), ty = Math.floor(py/256), t = T.get(tx + '/' + ty); return t ? t[(Math.min(255, Math.max(0, Math.floor(py - ty*256))))*256 + Math.min(255, Math.max(0, Math.floor(px - tx*256)))] : NaN; };
+      for (let j = 0; j < N; j++){ const py = my(w.lat0 - (j + 0.5)*w.dlat) - 0.5, fy = py - Math.floor(py);
+        for (let i = 0; i < N; i++){ const px = mx(w.lon0 + (i + 0.5)*w.dlon) - 0.5, fx = px - Math.floor(px);
+          const a = at(px, py), b = at(px + 1, py), c = at(px, py + 1), d = at(px + 1, py + 1);
+          const v = (a*(1 - fx) + b*fx)*(1 - fy) + (c*(1 - fx) + d*fx)*fy; H[j*N + i] = v === v ? v : (a === a ? a : 0); }
+        if ((j & 127) === 127) await pause(); }
+      if (!tex){ tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE16); gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+      gl.activeTexture(gl.TEXTURE16); gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      let L = H, m = N, lv = 0;
+      for (;;){ const u = new Uint16Array(m*m); for (let i = 0; i < m*m; i++) u[i] = half(L[i]);
+        gl.texImage2D(gl.TEXTURE_2D, lv, gl.R16F, m, m, 0, gl.RED, gl.HALF_FLOAT, u);
+        if (m === 1) break; const m2 = m >> 1, L2 = new Float32Array(m2*m2);
+        for (let j = 0; j < m2; j++) for (let i = 0; i < m2; i++) L2[j*m2 + i] = 0.25*(L[2*j*m + 2*i] + L[2*j*m + 2*i + 1] + L[(2*j + 1)*m + 2*i] + L[(2*j + 1)*m + 2*i + 1]);
+        L = L2; m = m2; lv++; }
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      box = w; made++; lastH = H;
+      if (made === 1){ const d = document.createElement('div'); d.textContent = 'Terrain: Mapzen Terrain Tiles, hosted by AWS (SRTM, USGS 3DEP, GMTED2010, ETOPO1 and other open surveys)';
+        d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:calc(42px + env(safe-area-inset-bottom));font:11px/1.3 system-ui,sans-serif;color:rgba(255,255,255,.8);text-shadow:0 0 3px #000;pointer-events:none;transition:opacity 2s;z-index:5';
+        document.body.appendChild(d); setTimeout(() => { d.style.opacity = 0; }, 9000); setTimeout(() => d.remove(), 12000); }
+      cur = [(w.lon0 + 180)/360, 0.5 - w.lat0/180, 360/(N*w.dlon), 180/(N*w.dlat)];
+      curL = Math.log2(R2D/w.dlat);                          // (its values per radian)
+      touch();
+    } finally { busy = false; }
+  }
+  return {
+    get state(){ return { on: !!box, made, fails, busy, z: box && box.z, off, box }; },
+    at(lat, lon){ if (!box) return null; const i = Math.floor((lon - box.lon0)/box.dlon), j = Math.floor((box.lat0 - lat)/box.dlat); return i >= 0 && j >= 0 && i < N && j < N ? lastH[j*N + i] : null; },   // (for tests: the patch's height at a place)
+    update(v){
+      if (off || busy || fails > 12 || focus !== 'earth' && !ART) return;
+      if (artPlayer && artPlayer.eyeRate > 30) return;                                  // (played fast, the ground is gone before its heights arrive)
+      const c = v.cam, alt = len(c) - 1; if (alt > 0.05){ return; }                    // (above ~300 km: nothing to gain)
+      const look = sc(v.vb, -1), b = dot(c, look), dsc = b*b - (dot(c, c) - 1);
+      let t = dsc > 0 && -b - Math.sqrt(dsc) > 0 ? -b - Math.sqrt(dsc) : 1e9; t = Math.min(t, Math.max(4*alt, 0.004), 0.02);   // where the eye looks, but no farther than ~130 km
+      const g = norm(add(c, sc(look, t))), lat = Math.atan(Math.tan(Math.asin(g[1]))/0.99330562)*R2D, lon = Math.atan2(g[0], g[2])*R2D;   // (latitude as maps give it, not as seen from the Earth's centre)
+      const fp = Math.max(t, alt)*CSS_PIX*6378137, res = Math.min(600, Math.max(20, 0.8*fp));     // metres a value
+      const z = Math.max(6, Math.min(13, Math.round(Math.log2(156543*Math.cos(lat/R2D)/res)))), tr = 156543*Math.cos(lat/R2D)/(1 << z);
+      const dlat = tr/111320, dlon = tr/(111320*Math.max(0.2, Math.cos(lat/R2D)));
+      if (box && box.z === z && Math.abs(lat - (box.lat0 - 0.5*N*box.dlat)) < 0.22*N*box.dlat && Math.abs(lon - (box.lon0 + 0.5*N*box.dlon)) < 0.22*N*box.dlon) return;
+      const w = { z, dlat, dlon, lat0: Math.round((lat + 0.5*N*dlat)/(64*dlat))*64*dlat, lon0: Math.round((lon - 0.5*N*dlon)/(64*dlon))*64*dlon };
+      if (Math.abs(lat) > 80) return;
+      build(w);
+    },
+    uniforms(){ gl.uniform1i(U.tHt, 16); gl.uniform4f(U.uHt, cur[0], cur[1], box ? cur[2] : 0, cur[3]); gl.uniform1f(U.uHtL, curL); gl.uniform1f(U.uHtMin, box ? Math.max(1/512, 8192/(2*Math.PI)/Math.pow(2, curL)) : 1); }
+  };
+})();
 const DETAIL = (() => {
   gl.useProgram(P); gl.uniform1i(U.tTile, 14); gl.uniform1i(U.tTileOK, 15);
   const NLMAX = 10, T = 256, BIAS = 2.0; let Z0 = 4, NL = 10;              // level 0 is map zoom 4 - 5 km a pixel, the very grid of the app's own ground picture - and the last is zoom 13, 10 m, all the satellite's camera resolves; a tile is 256 pixels; BIAS: screen pixels per photo pixel
@@ -2887,7 +3004,7 @@ if (/[?&]detailinfo=1\b/.test(location.search)){             // (for trying it o
 }
 
 function uniforms(v, w, h, pix, mode){
-  gl.useProgram(P); gl.bindVertexArray(quadVAO);
+  gl.useProgram(P); gl.bindVertexArray(quadVAO); HT.uniforms();
   gl.uniform4f(U.uTile, DETAIL.levels, DETAIL.NX, DETAIL.NY, DETAIL.w); gl.uniform1f(U.uTileBody, DETAIL.moon ? 1 : 0); gl.uniform3fv(U.uTileWin, DETAIL.win);
   gl.uniform1i(U.uMode, mode);
   gl.uniform2f(U.uRes, w, h); gl.uniform1f(U.uPix, pix);
@@ -3168,7 +3285,7 @@ function draw(s, now, still){
     artPlayer && artPlayer.marks();
   }
   const v = view();
-  DETAIL.update(v);
+  DETAIL.update(v); HT.update(v);
   S.glare = glareSources(S.sun, S.sunRad, S.Esun, v);
   const mrel = sub(S.moon, v.cam), md = len(mrel), mAng = Math.asin(Math.min(1, RMOON_J/md));
   if (!moonHiState && (focus === 'moon' || mAng > 1.5*D2R || (flight && flight.cross && flight.body === 'moon'))) wantMoonHi();
@@ -3583,7 +3700,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !A
 
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(()=>{}); } catch(e){} }
 window.__astroTest = ms => { const a = astro(ms); const ll = v => { const l = len(v); return [Math.atan2(v[0], v[2])/D2R, Math.asin(v[1]/l)/D2R, l]; }; const J = a.J2Wr; return { sun: ll(a.sun), moon: ll(a.moon), pl: a.planets.map(p => [p.mag.toFixed(2), (Math.atan2(p.dir[1],p.dir[0])/D2R+360)%360, Math.asin(p.dir[2])/D2R]) }; };
-window.__earth = { moonTrue: ms => artHerm(ART_MOON, (ms - ART_T0)/1000), fn: { astro, artCam, artHerm, ART_REBUILT, norm, cross, sc, add, sub, dot, len, mulMV, AU_ER }, get detail(){ return DETAIL.state(); }, get alt(){return alt;}, set alt(v){alt=v; touch();}, get pitch(){return pitch;}, set pitch(v){pitch=v; touch();}, get tiltNow(){ return tiltNow(); }, get pitchMax(){ return pitchMax(); },
+window.__earth = { get heights(){ return HT.state; }, heightAt: (la, lo) => HT.at(la, lo), moonTrue: ms => artHerm(ART_MOON, (ms - ART_T0)/1000), fn: { astro, artCam, artHerm, ART_REBUILT, norm, cross, sc, add, sub, dot, len, mulMV, AU_ER }, get detail(){ return DETAIL.state(); }, get alt(){return alt;}, set alt(v){alt=v; touch();}, get pitch(){return pitch;}, set pitch(v){pitch=v; touch();}, get tiltNow(){ return tiltNow(); }, get pitchMax(){ return pitchMax(); },
   twist(a){ rotateCam(R[2], a); touch(); }, zoom(f){ setAlt(alt*f); touch(); }, tilt(d){ tiltBy(d); touch(); },
   faceDirOff(d, deg){ const b = norm(d); const ax = norm(cross(b,[0,1,0])); this.faceDir(rot(b, ax, deg*D2R)); },
   faceDir(d){ R = northUp(norm(d)); touch(); },

@@ -90,6 +90,16 @@ Opening the app once with `?detail=1` at the end of its address turns on streame
 
 The newest edition of the imagery is free for non-commercial use with attribution; the app shows the credit line for a few seconds when the first tile arrives.
 
+## Close-up heights
+
+The height map built into the app has one value every 5 km, so from near the ground an island was a few blocks and a coast a row of steps. Below about 300 km the app now fetches finer heights for the ground being looked at and uses them in the map's place.
+
+- **What is fetched.** [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen's, hosted by AWS as open data: SRTM, USGS 3DEP, GMTED2010, ETOPO1 and other open surveys), in the "terrarium" PNG form, at about the fineness of a screen pixel on the ground and no finer than some 20 m. A view needs 4 to 30 tiles.
+- **How it is used.** The tiles are put together into one square patch of 1024 by 1024 heights round the spot in view, with smaller copies for distant use. Inside the patch the shader traces the ground, shades its slopes, casts its shadows and draws the shoreline (where the height meets sea level) from these heights; at the patch's edge they fade into the 5 km map. A new patch is made when the view moves well off the old one.
+- **The search along the ray** (with or without the patch) now takes short steps near the eye and longer ones far away, and when it runs out of steps on steep ground it looks for the crossing instead of giving up. Before, low sideways views showed bands of the ground behind through the hills.
+- **When it does not.** Above about 300 km, while the Artemis flight plays faster than 30x, with `?heights=0`, where ground detail is turned off (`?detail=0`), or with no connection: the app then shows the 5 km map as before.
+- **Not checked.** This was built against a stand-in tile server (`tools/terrmock.py`, which serves the app's own 5 km heights with invented detail), because the build machine cannot reach AWS. Real tiles were first seen on a phone after release.
+
 ## Moon detail
 
 Near the Moon (within about 70,000 km, or after double-tapping it) the same tile system streams the Lunar Reconnaissance Orbiter's Wide Angle Camera mosaic of the whole Moon (NASA/GSFC/Arizona State University) from NASA's Moon Trek tile server, down to about 83 m a pixel. Its coarsest level matches the app's own Moon picture (4,096 pixels round), and only how each spot is lighter or darker than that is used, so craters and ridges appear while the colour stays the app's. It matters from close by: from Orion's distance during the Artemis II eclipse (about 11,000 km) a phone pixel already covers about 3 km, as coarse as the app's own Moon picture, and the softness there is the eye's own: in earthshine, rod vision resolves only about 6 arcminutes (Shlaer 1937).
@@ -104,6 +114,7 @@ Near the Moon (within about 70,000 km, or after double-tapping it) the same tile
 - Earth by day, by month, at night, its heights and stored clouds: NASA Blue Marble and Black Marble.
 - Moon heights and colour: NASA's Lunar Reconnaissance Orbiter (LOLA and LROC).
 - Live clouds: made here from NOAA's GMGSI satellite mosaic and GFS model (NOAA Open Data Dissemination). The data is changed in the making and this project is not endorsed by NOAA. Stand-in: live-cloud-maps by Matt Eason, from EUMETSAT data.
+- Close-up heights: Mapzen Terrain Tiles, hosted by AWS Open Data (SRTM, USGS 3DEP, GMTED2010, ETOPO1 and other open surveys).
 - Aurora activity: NOAA Space Weather Prediction Center.
 
 ## Limits
