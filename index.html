@@ -2478,7 +2478,7 @@ const artPlayer = ART ? (() => {
       const u = Math.atan2(m[0], m[2])/(2*Math.PI) + 0.5, v = 0.5 - Math.asin(Math.max(-1, Math.min(1, m[1])))/Math.PI, k = (Math.min(127, Math.floor(v*128))*256 + Math.min(255, Math.floor(u*256)))*4;
       let r = tex[k], g = tex[k + 1], bl = tex[k + 2];
       if (cl){ const c = cl[(Math.min(179, Math.floor(v*180))*360 + Math.min(359, Math.floor(u*360)))*4]/255*0.9; r += (255 - r)*c; g += (255 - g)*c; bl += (255 - bl)*c; }
-      const lit = Math.pow(Math.max(0, Math.min(1, dp(n, sun)*1.15 + 0.02)), 0.6), q = (j*N + i)*4;
+      const lit = Math.sqrt(Math.max(0, Math.min(1, (dp(n, sun) + 0.02)/0.16))), q = (j*N + i)*4;   // (bright right up to the edge of night, as the eye - set by the sunlit part - sees the body itself in the picture)
       D[q] = r*lit; D[q + 1] = g*lit; D[q + 2] = bl*lit; D[q + 3] = 255*Math.max(0, Math.min(1, (1 - Math.sqrt(r2))*N/2)); }
     x2.putImageData(img, 0, 0); return true; };
   const osiSync = () => { const p = pose; if (!p || !S) return; const W = innerWidth, H = innerHeight, shown = !el.classList.contains('off') || el.classList.contains('look'), nowT = performance.now();
