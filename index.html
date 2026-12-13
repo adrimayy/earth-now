@@ -2041,40 +2041,65 @@ if (linkAt) timeOffset = linkAt.t - Date.now();
 //   ?artemis=earthset   the crescent Earth sinking behind the Moon's edge, about two hours before.
 // (Times in the table are TDB, 69.184 s ahead of UTC.)
 const ART = (() => { const q = new URLSearchParams(location.search); if (!q.has('artemis')) return null;
-  const mode = ['earthset', 'earthshine'].includes(q.get('artemis')) ? q.get('artemis') : 'eclipse';
-  return { mode, t0: Date.parse('2026-04-06T22:00:00Z') - 69184, O: [[2.315678927272325E+03,-8.297752752334462E+03,-3.517852296736557E+03],[1.522866714852396E+03,-8.167460861210071E+03,-3.500410161157284E+03],[7.263973405753350E+02,-8.017534658581077E+03,-3.474556766408612E+03],[-7.196353548002662E+01,-7.846665040537773E+03,-3.439630680538481E+03],[-8.701162601754331E+02,-7.653833843910019E+03,-3.395081163515802E+03],[-1.665696436531551E+03,-7.438424812568817E+03,-3.340520217853453E+03],[-2.456189312718474E+03,-7.200312554228876E+03,-3.275767258219712E+03],[-3.239078466252846E+03,-6.939909195950371E+03,-3.200876972624450E+03],[-4.012006854189560E+03,-6.658155105280224E+03,-3.116143309346546E+03],[-4.772922746777738E+03,-6.356452477493964E+03,-3.022077690686245E+03],[-5.520186198741983E+03,-6.036554252769973E+03,-2.919365694367996E+03],[-6.252622446425259E+03,-5.700430166726466E+03,-2.808811069543328E+03],[-6.969522157250409E+03,-5.350133516943955E+03,-2.691277410030394E+03],[-7.670599380764645E+03,-4.987687132050632E+03,-2.567636121849617E+03],[-8.355923305100732E+03,-4.614998517598666E+03,-2.438725857365469E+03],[-9.025839643479412E+03,-4.233805968895729E+03,-2.305324990786059E+03],[-9.680893778396625E+03,-3.845651823878346E+03,-2.168136065447063E+03],[-1.032176306658308E+04,-3.451876412358892E+03,-2.027779761491460E+03],[-1.094920158369915E+04,-3.053625954644580E+03,-1.884795592732000E+03],[-1.156399766394266E+04,-2.651868638007436E+03,-1.739646824446041E+03],[-1.216694297948937E+04,-2.247414559349825E+03,-1.592727660682751E+03],[-1.275881118510541E+04,-1.840936623516900E+03,-1.444371328036359E+03],[-1.334034404455783E+04,-1.432990626246494E+03,-1.294858176184207E+03],[-1.391224314494664E+04,-1.024033571897540E+03,-1.144423284948076E+03],[-1.447516563294220E+04,-6.144398243139149E+02,-9.932633237194677E+02]], E: [[1.326882460524354E+05,3.348861926028126E+05,1.848198930254778E+05],[1.293979940594494E+05,3.359500143102695E+05,1.852640131635435E+05],[1.260978250467742E+05,3.369872906978003E+05,1.856934832884272E+05],[1.227879981192663E+05,3.379979421158922E+05,1.861082708769942E+05],[1.194687729233509E+05,3.389818906614837E+05,1.865083443679391E+05]], Su: [[1.435036417218921E+08,3.990446364049489E+07,1.733615937375117E+07],[1.434712025171618E+08,4.000009411680824E+07,1.737759679279030E+07],[1.434386800569698E+08,4.009567804171369E+07,1.741901092816826E+07],[1.434060746148924E+08,4.019121528879981E+07,1.746040172706703E+07],[1.433733864650772E+08,4.028670573339421E+07,1.750176913762472E+07]] }; })();
-function artAt(ms){                                          // Orion, the Earth and the Sun from the Moon (km, ICRF)
-  const u = (ms - ART.t0)/600e3, k = Math.max(1, Math.min(ART.O.length - 3, Math.floor(u))), f = u - k;
-  const P = i => ART.O[Math.max(0, Math.min(ART.O.length - 1, i))];
-  const cr = (a, b, c, d) => [0, 1, 2].map(j => 0.5*(2*b[j] + (-a[j] + c[j])*f + (2*a[j] - 5*b[j] + 4*c[j] - d[j])*f*f + (-a[j] + 3*b[j] - 3*c[j] + d[j])*f*f*f));
-  const o = cr(P(k - 1), P(k), P(k + 1), P(k + 2));
-  const h = Math.max(0, Math.min(3.999, (ms - ART.t0)/3600e3)), i = Math.floor(h), g = h - i;
-  const lin = A => [0, 1, 2].map(j => A[i][j]*(1 - g) + A[i + 1][j]*g);
-  return { o, e: lin(ART.E), s: lin(ART.Su) };
+  return { start: q.get('artemis') || '', yaw: 0, pit: 0, turn: 0 }; })();
+// The whole flight as NASA tracked it: Orion from the Earth's centre (km and km/s, ICRF), from JPL Horizons
+// (spacecraft -1024), 2 Apr 2026 02:00 TDB - when Orion left the rocket's upper stage - to 10 Apr 23:50 TDB, four
+// minutes before it met the air. Horizons' 2-minute table is thinned to the points a smooth curve through positions
+// and velocities needs to stay within 1.5 km of it. ART_MOON is the Moon's true place around the fly-by.
+const ART_T0 = Date.parse('2026-04-02T02:00:00Z') - 69184;   // (TDB to UTC)
+const ART_SC = [[0,-24603,-12929,-7037,-1.807,-3.40104,-1.83902],[2040,-27566,-19444,-10559,-1.15341,-3.00086,-1.62166],[4440,-29720,-26178,-14197,-0.67513,-2.62533,-1.41792],[5160,-30166,-28033,-15199,-0.56893,-2.52734,-1.36475],[5760,-30473,-29526,-16007,-0.47035,-2.45021,-1.32392],[9360,-31442,-37593,-20365,-0.09518,-2.0468,-1.10529],[13680,-31171,-45564,-24668,0.20067,-1.65636,-0.89384],[19320,-29261,-53680,-29045,0.45943,-1.234,-0.66524],[26640,-25022,-60954,-32964,0.68349,-0.76344,-0.41069],[28560,-23665,-62309,-33692,0.72913,-0.64791,-0.34821],[28800,-23485,-62460,-33772,0.79162,-0.60406,-0.3014],[29280,-23124,-62754,-33927,0.74533,-0.60478,-0.3249],[36480,-17251,-65588,-35444,0.87808,-0.1836,-0.09719],[38640,-15309,-65851,-35573,0.91481,-0.05879,-0.02555],[45240,-9008,-64929,-35037,0.98894,0.34191,0.19042],[52800,-1343,-60456,-32579,1.0301,0.85555,0.46741],[58200,4208,-54685,-29436,1.01808,1.29612,0.70458],[58680,4695,-54053,-29091,1.02065,1.34802,0.71544],[58800,4816,-53893,-29002,1.01096,1.34771,0.73945],[58920,4939,-53729,-28915,1.01369,1.36378,0.73772],[59160,5181,-53400,-28735,1.01051,1.38494,0.75201],[63600,9533,-46246,-24853,0.9388,1.85773,1.00671],[67320,12798,-38414,-20613,0.79869,2.37883,1.28656],[70080,14745,-31164,-16695,0.58883,2.90116,1.56661],[72240,15716,-24327,-13006,0.27842,3.45846,1.8649],[73920,15845,-18043,-9620,-0.17176,4.05354,2.18262],[75240,15226,-12293,-6526,-0.83633,4.68996,2.52135],[76200,14035,-7514,-3959,-1.73736,5.28587,2.83679],[76920,12386,-3530,-1823,-2.95664,5.77784,3.09424],[77520,10125,29,80,-4.74663,6.024,3.21555],[78000,7328,2858,1587,-7.05075,5.5915,2.96733],[78240,5468,4118,2253,-8.44677,4.8122,2.53947],[78360,4412,4661,2539,-9.23149,4.25573,2.19176],[78480,3275,5125,2779,-9.60767,3.41635,1.81764],[78720,850,5741,3096,-10.46474,1.66127,0.79982],[78960,-1692,5922,3159,-10.59351,-0.12633,-0.25869],[79200,-4168,5707,2995,-9.92686,-1.5812,-1.05134],[79560,-7492,4875,2479,-8.5387,-2.88594,-1.72802],[80040,-11197,3287,1549,-6.97878,-3.59966,-2.08221],[80640,-14957,1036,259,-5.65188,-3.83687,-2.18362],[81480,-19181,-2190,-1567,-4.50428,-3.8115,-2.14687],[82680,-23962,-6658,-4073,-3.55406,-3.62684,-2.02813],[84240,-28904,-12120,-7119,-2.84541,-3.38121,-1.88135],[86280,-34105,-18738,-10794,-2.30062,-3.11844,-1.72862],[89040,-39796,-26955,-15342,-1.86106,-2.84977,-1.57484],[92640,-45820,-36729,-20736,-1.51412,-2.59394,-1.42984],[97800,-52790,-49401,-27712,-1.21304,-2.33309,-1.28306],[103920,-59487,-62969,-35167,-0.99177,-2.11279,-1.15976],[111600,-66364,-78383,-43620,-0.8119,-1.91151,-1.04755],[121320,-73475,-96006,-53271,-0.66144,-1.72426,-0.94351],[133440,-80678,-115803,-64096,-0.53533,-1.55091,-0.84746],[134880,-81440,-118023,-65309,-0.52469,-1.53168,-0.83829],[135840,-81938,-119491,-66110,-0.51537,-1.52192,-0.83138],[150720,-88819,-140946,-77823,-0.41542,-1.36868,-0.74671],[169680,-95800,-165414,-91163,-0.32622,-1.21888,-0.66411],[191040,-101962,-189987,-104544,-0.25463,-1.08708,-0.5916],[199680,-104059,-199180,-109545,-0.23143,-1.0415,-0.56655],[200040,-104141,-199552,-109748,-0.21283,-1.01325,-0.55217],[200520,-104250,-200049,-110018,-0.2291,-1.03694,-0.56409],[230760,-110156,-229279,-125909,-0.16525,-0.90144,-0.48977],[261840,-114527,-255483,-140139,-0.11873,-0.78839,-0.42794],[261960,-114547,-255572,-140193,-0.11984,-0.78698,-0.42834],[267840,-115230,-260143,-142681,-0.11264,-0.76771,-0.41784],[268080,-115256,-260328,-142781,-0.11271,-0.76667,-0.4175],[268200,-115271,-260419,-142831,-0.10325,-0.77302,-0.41504],[268320,-115279,-260515,-142880,-0.11287,-0.76558,-0.41719],[268440,-115297,-260603,-142931,-0.09231,-0.77995,-0.41203],[268560,-115296,-260706,-142978,-0.05322,-0.80772,-0.40228],[268680,-115309,-260798,-143027,-0.11022,-0.76601,-0.4159],[305280,-118657,-286800,-157143,-0.07551,-0.65779,-0.35709],[305520,-118675,-286958,-157229,-0.07208,-0.65935,-0.35536],[305640,-118698,-287027,-157277,-0.15851,-0.59996,-0.39194],[305760,-118694,-287115,-157314,0.01419,-0.71749,-0.31842],[305880,-118775,-287145,-157388,-0.45831,-0.3945,-0.51903],[306000,-118714,-287271,-157401,0.33553,-0.93611,-0.18161],[306120,-118788,-287306,-157471,0.1189,-0.78783,-0.27354],[306240,-118723,-287435,-157482,-0.26555,-0.52496,-0.43674],[306360,-118807,-287462,-157557,-0.03281,-0.68348,-0.33771],[306480,-118801,-287551,-157593,-0.12198,-0.62221,-0.37546],[306600,-118825,-287619,-157642,-0.07439,-0.65432,-0.3551],[310560,-119121,-290185,-159040,-0.07328,-0.64255,-0.34999],[333480,-120657,-304226,-166692,-0.06219,-0.58344,-0.31818],[338400,-120959,-307067,-168243,-0.06083,-0.57131,-0.31189],[338520,-120964,-307135,-168283,-0.06085,-0.57102,-0.31174],[349440,-121622,-313225,-171611,-0.06005,-0.54453,-0.29774],[351960,-121769,-314594,-172352,-0.05871,-0.54001,-0.29251],[373440,-123126,-325643,-178351,-0.07122,-0.48866,-0.26623],[389640,-124505,-333225,-182503,-0.10462,-0.44584,-0.24595],[400320,-125866,-337789,-185044,-0.15706,-0.40564,-0.22891],[401760,-126100,-338368,-185372,-0.16791,-0.39805,-0.22586],[401880,-126124,-338420,-185388,-0.16896,-0.39744,-0.22539],[408600,-127481,-340930,-186839,-0.24186,-0.34284,-0.20386],[414000,-129029,-342548,-187847,-0.33739,-0.24134,-0.16318],[418080,-130568,-343225,-188385,-0.41063,-0.07159,-0.09175],[421680,-132042,-343084,-188539,-0.38467,0.15412,0.00904],[425280,-133189,-342185,-188342,-0.24211,0.3262,0.09219],[429600,-133850,-340576,-187836,-0.07389,0.40139,0.13433],[435240,-133857,-338247,-187026,0.05731,0.41832,0.14939],[443280,-132971,-334883,-185797,0.15207,0.4177,0.15543],[454320,-130891,-330268,-184047,0.21765,0.41969,0.16185],[460560,-129456,-327636,-183024,0.24132,0.42408,0.16625],[460680,-129426,-327586,-183003,0.24406,0.42242,0.16717],[460800,-129398,-327535,-182984,0.24174,0.42457,0.16631],[460920,-129364,-327487,-182962,0.28298,0.39396,0.18081],[461160,-129305,-327386,-182922,0.25442,0.41627,0.17064],[461760,-129158,-327131,-182822,0.24542,0.42505,0.16725],[481080,-123918,-318703,-179429,0.2932,0.4494,0.18469],[493080,-120266,-313193,-177137,0.31475,0.46967,0.19752],[511560,-114182,-304193,-173288,0.34252,0.50573,0.21939],[527880,-108412,-295648,-169534,0.36438,0.54195,0.24105],[528000,-108366,-295583,-169508,0.36459,0.54228,0.24115],[563400,-94671,-274818,-160038,0.40875,0.63396,0.29568],[563520,-94619,-274742,-160004,0.40899,0.63429,0.29584],[600840,-78496,-248923,-147684,0.45531,0.75388,0.36719],[631440,-63954,-224045,-135358,0.49572,0.8768,0.4414],[631560,-63886,-223939,-135314,0.49602,0.87733,0.44155],[658800,-49847,-198226,-122177,0.53544,1.01643,0.52686],[669000,-44305,-187545,-116608,0.55112,1.07906,0.56595],[669240,-44172,-187286,-116473,0.54585,1.07967,0.57145],[669360,-44106,-187156,-116405,0.58579,1.08717,0.54013],[669480,-44036,-187026,-116339,0.52057,1.0769,0.59296],[669600,-43973,-186896,-116269,0.59387,1.09004,0.53495],[669840,-43840,-186636,-116133,0.5998,1.09256,0.53148],[670080,-43705,-186375,-115997,0.56261,1.08779,0.56252],[670920,-43240,-185460,-115517,0.55452,1.09176,0.57355],[682560,-36675,-172279,-108545,0.57364,1.1747,0.62599],[694080,-29952,-158199,-100991,0.59313,1.2718,0.68798],[695400,-29168,-156513,-100077,0.5901,1.27831,0.70004],[696240,-28667,-155431,-99490,0.59646,1.29179,0.70151],[710640,-19890,-135758,-88697,0.62268,1.44749,0.80238],[723600,-11667,-115850,-77542,0.64606,1.63421,0.92596],[733800,-4994,-98212,-67442,0.66145,1.83479,1.06203],[741720,272,-82880,-58476,0.66665,2.04825,1.21066],[748320,4653,-68592,-49937,0.65797,2.29537,1.38782],[753600,8064,-55775,-42098,0.62906,2.57671,1.5951],[757680,10527,-44664,-35132,0.5699,2.88893,1.83569],[760800,12169,-35145,-29001,0.46978,3.23423,2.11386],[763200,13127,-26949,-23563,0.31003,3.61936,2.44092],[765120,13501,-19596,-18514,0.04712,4.0697,2.84994],[766440,13350,-13947,-14484,-0.31408,4.51278,3.28818],[767520,12733,-8818,-10656,-0.89721,5.00895,3.84137],[768240,11845,-5067,-7704,-1.64349,5.41947,4.39126],[768840,10550,-1712,-4888,-2.79182,5.74761,5.02367],[769320,8848,1072,-2332,-4.45129,5.77672,5.62402],[769680,6912,3077,-244,-6.418,5.22787,5.92412],[769800,6095,3682,467,-7.20422,4.81738,5.90917]];
+const ART_MOON = [[338400,-202048,-304949,-171421,0.83332,-0.45452,-0.21196],[348600,-193486,-309488,-173528,0.8454,-0.43532,-0.20117],[378000,-168153,-321457,-178978,0.87716,-0.37856,-0.16943],[394800,-153280,-327538,-181669,0.89322,-0.34526,-0.15091],[461400,-92043,-346009,-189221,0.94159,-0.2082,-0.07538],[478800,-75583,-349311,-190358,0.95012,-0.17131,-0.05523],[488400,-66442,-350857,-190834,0.95409,-0.15081,-0.04406],[505200,-50363,-353088,-191410,0.95976,-0.11471,-0.02445],[510600,-45177,-353676,-191525,0.96124,-0.10305,-0.01813]];
+function artHerm(T, s){                                      // position at s seconds after ART_T0 (cubic Hermite)
+  let lo = 0, hi = T.length - 1; s = Math.min(T[hi][0], Math.max(T[0][0], s));
+  while (hi - lo > 1){ const m = (lo + hi) >> 1; if (T[m][0] <= s) lo = m; else hi = m; }
+  const A = T[lo], B = T[hi], h = B[0] - A[0], u = (s - A[0])/h, u2 = u*u, u3 = u2*u;
+  const h00 = 2*u3 - 3*u2 + 1, h10 = u3 - 2*u2 + u, h01 = -2*u3 + 3*u2, h11 = u3 - u2;
+  return [1, 2, 3].map(j => h00*A[j] + h10*h*A[j + 3] + h01*B[j] + h11*h*B[j + 3]);
 }
-// The eclipse as chapters on its own clock, so that it can be skipped and dragged through like a video and look the
-// same whichever way a moment is reached. All in real time. The crew wore eclipse glasses until the Sun was gone, so
-// their eyes were not dazzled: the Moon was "a hole in the universe" for a moment, and "seconds after the sun set
-// behind the moon, you can see earthshine", with the corona "a halo almost around the entire moon". The faint blue
-// of the Earth-lit craters is for eyes that "have had twenty minutes to adjust to this darkness" (the rods' time).
+// Where the eye is, in the app's Earth-fixed frame (Earth radii). Far from the Moon it is Orion's tracked place from
+// the Earth. Near the Moon what matters is its place from the Moon, so there it is set from the app's own Moon by the
+// true Moon-to-Orion offset (the app's simpler Moon can be a few hundred km from the true one).
+function artCam(ms, A){
+  const s = (ms - ART_T0)/1000, o = artHerm(ART_SC, s), toW = v => sc(mulMV(A.J2Wr, v), 1/6378.137);
+  let cam = toW(o), dM = 1e9;
+  if (s > ART_MOON[0][0] && s < ART_MOON[ART_MOON.length - 1][0]){
+    const m = artHerm(ART_MOON, s); dM = len(sub(o, m));
+    const x = Math.min(1, Math.max(0, (70000 - dM)/40000)), w = x*x*(3 - 2*x);
+    cam = add(cam, sc(sub(A.moon, toW(m)), w));
+  }
+  return { cam, dM };
+}
+// The flight in chapters, on its own clock, so that it can be skipped and dragged through like a video and look the
+// same whichever way a moment is reached. Times are UTC, from the mission events listed with the tracking data.
+// `rate` is the pace of each chapter when the speed is left on Auto: the long coasts run fast, the events slower, and
+// the eclipse in real time (the eye's slow recovery is the point of it).
+// The eclipse: the crew wore eclipse glasses until the Sun was gone, so their eyes were not dazzled: the Moon was "a
+// hole in the universe" for a moment, and "seconds after the sun set behind the moon, you can see earthshine", with the
+// corona "a halo almost around the entire moon". The faint blue of the Earth-lit craters is for eyes that "have had
+// twenty minutes to adjust to this darkness" (the rods' time).
 const ART_CH = [
-  { name: 'Black hole', a: Date.parse('2026-04-07T00:35:15Z'), b: Date.parse('2026-04-07T00:36:15Z') },
-  { name: 'The ring', a: Date.parse('2026-04-07T00:36:15Z'), b: Date.parse('2026-04-07T00:55:15Z') },
-  { name: 'Blue craters', a: Date.parse('2026-04-07T00:55:15Z'), b: Date.parse('2026-04-07T01:24:00Z') },
-  { name: 'Sun returns', a: Date.parse('2026-04-07T01:24:00Z'), b: Date.parse('2026-04-07T01:30:00Z') } ];
-const ART_A = ART_CH[0].a, ART_B = ART_CH[ART_CH.length - 1].b;
-function artTurn(ms){                                        // 0: the whole Moon; 1: turned to the Earth-lit edge
-  const sm = x => { x = Math.min(1, Math.max(0, x)); return x*x*(3 - 2*x); };
-  return sm((ms - ART_CH[2].a)/20e3) - sm((ms - ART_CH[3].a)/20e3);
-}
+  { name: 'Free of the rocket', a: ART_T0, rate: 120 },
+  { name: 'High Earth orbit', a: Date.parse('2026-04-02T03:35:00Z'), rate: 1800 },
+  { name: 'Burn for the Moon', a: Date.parse('2026-04-02T23:30:00Z'), rate: 30 },
+  { name: 'Earth\u2019s shadow', a: Date.parse('2026-04-03T00:10:00Z'), rate: 60 },
+  { name: 'Coast to the Moon', a: Date.parse('2026-04-03T01:17:00Z'), rate: 7200 },
+  { name: 'Approach', a: Date.parse('2026-04-06T05:38:00Z'), rate: 1800 },
+  { name: 'Far side', a: Date.parse('2026-04-06T22:00:00Z'), rate: 120 },
+  { name: 'Black hole', a: Date.parse('2026-04-07T00:35:15Z'), rate: 1, ecl: 1 },
+  { name: 'The ring', a: Date.parse('2026-04-07T00:36:15Z'), rate: 1, ecl: 1 },
+  { name: 'Blue craters', a: Date.parse('2026-04-07T00:55:15Z'), rate: 1, ecl: 1 },
+  { name: 'Sun returns', a: Date.parse('2026-04-07T01:24:00Z'), rate: 1, ecl: 1 },
+  { name: 'Leaving the Moon', a: Date.parse('2026-04-07T01:30:00Z'), rate: 1800 },
+  { name: 'Coast home', a: Date.parse('2026-04-07T16:23:00Z'), rate: 7200 },
+  { name: 'Final approach', a: Date.parse('2026-04-10T20:00:00Z'), rate: 300 } ];
+const ART_A = ART_T0, ART_B = ART_T0 + ART_SC[ART_SC.length - 1][0]*1000;
+ART_CH.forEach((c, i) => { c.b = i < ART_CH.length - 1 ? ART_CH[i + 1].a : ART_B; });
+const ART_EA = ART_CH.find(c => c.ecl).a, ART_EB = ART_CH.filter(c => c.ecl).pop().b;   // the eclipse
+const artEcl = ms => ms >= ART_EA && ms <= ART_EB;
+const ART_ES = Date.parse('2026-04-06T22:41:45Z'), ART_ER = Date.parse('2026-04-06T23:21:35Z');   // Earthset, Earthrise
 function artPose(){
-  const ms = nowMs(), A = artAt(ms);
-  // ICRF -> the app's Earth-fixed frame, by the two directions known in both: to the Earth, and to the Sun
-  const tri = (a, b) => { const t1 = norm(a), t2 = norm(cross(a, b)); return [t1, t2, cross(t1, t2)]; };
-  const I = tri(A.e, A.s), Wd = tri(sc(S.moon, -1), sub(sc(S.sun, AU_ER), S.moon));
-  const map = v => [0, 1, 2].reduce((acc, j) => add(acc, sc(Wd[j], dot(v, I[j]))), [0, 0, 0]);
-  const cam = add(S.moon, sc(map(A.o), 1/6378.137));
-  // The eclipse (?artemis) follows Victor Glover's account, step by step, each step the physics behind it:
+  const ms = nowMs(), P = artCam(ms, S), cam = P.cam;
+  // The eclipse follows Victor Glover's account, step by step, each step the physics behind it:
   //  1. "Where the Moon was, there is a black hole in the universe." It opens the moment the last of the Sun goes
   //     behind the Moon. His eyes had just had the Sun in them: the light-sensing pigment in the cones was bleached,
   //     and until it is rebuilt the eye cannot see anything faint - so the Moon and all around it are black.
@@ -2091,19 +2116,19 @@ function artPose(){
   //     bluer than sunlight - the Earth's air scatters blue light out of the sunbeam back into space, the reason the
   //     sky is blue - and so dim that the eye sees it mostly with its rods, which add a bluish cast of their own (the
   //     Purkinje shift: in dim light blue looks relatively brighter than red).
-  let look = ART.mode === 'earthset' ? norm(sc(cam, -1)) : norm(sub(S.moon, cam));
-  const rM = Math.asin(RMOON_J/len(sub(S.moon, cam)));
-  const m = norm(sub(S.moon, cam)), e = norm(sc(cam, -1)), side = norm(sub(e, sc(m, dot(e, m))));
-  const edge = norm(add(sc(m, Math.cos(rM*0.8)), sc(side, Math.sin(rM*0.8))));   // (the Earth-lit edge)
-  ART.turn = 0;                                              // (the view no longer turns or zooms: see below)
-  // One fixed field of view for the whole eclipse, set so that the Moon is half the screen wide at the start. The eye
-  // stays where the crew were, so the Moon is seen to shrink as Orion draws away from it (by about a quarter over the
-  // eclipse: 10,300 km from its centre at the start, 13,700 km at the end) - nothing is zoomed.
-  if (!ART.rM0){ const o0 = artAt(ART_A).o; ART.rM0 = Math.asin(1737.4/Math.hypot(o0[0], o0[1], o0[2])); }
-  const wide = Math.max(CSS_PIX0, 2*ART.rM0/(0.5*Math.min(innerWidth, 1.6*innerHeight)));
-  if (ART.mode === 'earthshine'){ look = edge; CSS_PIX = CSS_PIX0; }
-  else if (ART.mode === 'earthset') CSS_PIX = CSS_PIX0;
-  else { look = norm(add(sc(look, 1 - ART.turn), sc(edge, ART.turn))); CSS_PIX = Math.exp(Math.log(wide)*(1 - ART.turn) + Math.log(CSS_PIX0)*ART.turn); }
+  // Which way the eye faces to begin with: toward whichever of the Earth and the Moon looks the larger from where
+  // Orion is (the Earth until a few hours before the fly-by, the Moon around it, the Earth again on the way home),
+  // turning from one to the other as they come to the same size. Which way the crew actually faced, moment by moment,
+  // is not in the tracking - so this is only where the view starts, and it can be turned by dragging.
+  const dm = sub(S.moon, cam), rM = Math.asin(Math.min(1, RMOON_J/len(dm))), rE = Math.asin(Math.min(1, 1/len(cam)));
+  const kx = Math.min(1, Math.max(0, (Math.log(rM/rE) + 0.35)/0.7)), k = kx*kx*(3 - 2*kx);
+  let look = norm(add(sc(norm(sc(cam, -1)), 1 - k), sc(norm(dm), k)));
+  // One fixed field of view for the whole flight, set so that the Moon is half the screen wide when the eclipse
+  // begins. The eye stays where the crew were, so the Earth and the Moon are seen to grow and shrink as Orion's
+  // distance from them changes (the Moon by about a quarter over the eclipse: 10,300 km from its centre at the start,
+  // 13,700 km at the end) - nothing is zoomed.
+  if (!ART.rM0) ART.rM0 = Math.asin(1737.4/artCam(ART_EA, astro(ART_EA)).dM);
+  CSS_PIX = Math.max(CSS_PIX0, 2*ART.rM0/(0.5*Math.min(innerWidth, 1.6*innerHeight)));
   let vb = sc(look, -1), up = norm(sub([0, 1, 0], sc(vb, vb[1]))), vr = cross(up, vb);
   // Looking around: the eye stays in the capsule and turns - sideways about its upright, then up or down.
   if (ART.yaw || ART.pit){
@@ -2123,17 +2148,41 @@ function artPose(){
 //  - the bar split into the chapters with small gaps; the dot can be dragged, and while dragging the chapter and the
 //    moment under the finger are shown above it
 //  - top right: captions (Victor Glover's own words at the moments he describes) and playback speed
-const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
-  const CAP = [                                               // his words, at the moments they describe
-    [0, 20, 'Where the Moon was, there is a black hole in the universe.'],
-    [22, 70, 'Seconds after the sun set behind the moon, you can see earthshine.'],
-    [75, 130, 'That hole starts to slowly come back into focus.'],
-    [135, 300, 'The sun has gone behind the moon and the corona is still visible. It\u2019s bright and creates a halo almost around the entire moon.'],
-    [300, 480, 'And I can see a ring behind the rock... I\u2019m like, wait, there\u2019s no atmosphere.'],
-    [480, 720, '\u201cWe have gone sci-fi.\u201d'],
-    [1200, 1500, 'Over the western edge, we saw craters. But they were blue.'],
-    [1500, 1860, 'With these human eyes that have had twenty minutes to adjust to this darkness, this faint blue glow. A blue crescent.'],
-    [1860, 2100, 'I\u2019ve never seen anything like it.'] ];
+const artPlayer = ART ? (() => {
+  const D = x => Date.parse('2026-04-' + x + 'Z'), ev = (t, text, secs = 9) => { const c = ART_CH.find(c => t < c.b) || ART_CH[ART_CH.length - 1]; return [t, t + secs*1000*c.rate, text]; };
+  const eq = (a, b, text) => [ART_EA + a*1000, ART_EA + b*1000, text];
+  const CAP = [                                               // what is happening, at the moment it happens...
+    [ART_B - 420e3, ART_B + 1, 'Tracking ends here. Orion met the air at 23:53 UTC and splashed down in the Pacific at 00:07 UTC on 11 April.'],
+    ev(ART_A, '2 April 2026, 01:59 UTC. Orion has just left the rocket\u2019s upper stage, 3 h 24 min after launch from Kennedy Space Center. NASA\u2019s tracking starts here.', 10),
+    ev(ART_A + 10*1000*120, 'Drag to look around. The clouds are today\u2019s, not those of April 2026.', 8),
+    ev(D('02T03:25:00'), 'Orion fires its engine to draw away from the upper stage.', 6),
+    ev(D('02T03:36:00'), 'A day in a high orbit round the Earth, to check the spacecraft before leaving.', 8),
+    ev(D('02T11:30:00'), 'An engine burn at the top of the orbit lifts its low point.', 6),
+    ev(D('02T23:32:00'), 'Falling back toward the Earth, faster and faster.', 8),
+    ev(D('02T23:49:00'), 'The burn for the Moon: five minutes of thrust add 388 m/s.', 10),
+    ev(D('03T00:10:00'), 'Into the Earth\u2019s shadow.', 8),
+    ev(D('03T01:17:00'), 'Out of the shadow. Three days\u2019 coast to the Moon.', 8),
+    ev(D('06T05:38:00'), 'The Moon\u2019s pull now outweighs the Earth\u2019s.', 8),
+    ev(D('06T22:01:00'), 'Round the far side of the Moon.', 6),
+    ev(ART_ES, 'Earthset: the Earth goes behind the Moon.', 8),
+    ev(D('06T23:01:00'), 'Closest to the Moon: 8,282 km from its centre.', 8),
+    ev(ART_ER, 'Earthrise.', 8),
+    ev(D('07T00:20:00'), 'The Sun nears the Moon\u2019s edge. The crew put on eclipse glasses.', 5),
+    // ...and through the eclipse, Victor Glover's own words
+    eq(0, 20, 'Where the Moon was, there is a black hole in the universe.'),
+    eq(22, 70, 'Seconds after the sun set behind the moon, you can see earthshine.'),
+    eq(75, 130, 'That hole starts to slowly come back into focus.'),
+    eq(135, 300, 'The sun has gone behind the moon and the corona is still visible. It\u2019s bright and creates a halo almost around the entire moon.'),
+    eq(300, 480, 'And I can see a ring behind the rock... I\u2019m like, wait, there\u2019s no atmosphere.'),
+    eq(480, 720, '\u201cWe have gone sci-fi.\u201d'),
+    eq(1200, 1500, 'Over the western edge, we saw craters. But they were blue.'),
+    eq(1500, 1860, 'With these human eyes that have had twenty minutes to adjust to this darkness, this faint blue glow. A blue crescent.'),
+    eq(1860, 2100, 'I\u2019ve never seen anything like it.'),
+    ev(ART_EB, 'The Sun is back. Orion falls away from the Moon, toward home.', 8),
+    ev(D('07T16:23:00'), 'Out of the Moon\u2019s hold. Three days\u2019 coast home.', 8),
+    ev(D('10T20:00:00'), 'The Earth swells ahead.', 8),
+    ev(D('10T23:33:00'), 'The crew capsule separates from its service module.', 8),
+ ];
   const css = document.createElement('style');
   css.textContent = `#ap{position:fixed;left:0;top:0;right:0;bottom:0;z-index:5;-webkit-touch-callout:none;font:13px -apple-system,system-ui,Roboto,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
 #ap .ui{position:absolute;inset:0;background:rgba(0,0,0,.35);transition:opacity .25s}#ap.off .ui{opacity:0;pointer-events:none}
@@ -2162,7 +2211,7 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
 #ap .rip{position:absolute;top:0;bottom:0;width:42%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;background:rgba(255,255,255,.08)}
 #ap .rip.l{left:0;border-radius:0 50% 50% 0/0 50% 50% 0}#ap .rip.r{right:0;border-radius:50% 0 0 50%/50% 0 0 50%}#ap .rip.show{opacity:1}#ap .rip b{font-size:22px;letter-spacing:-6px;font-weight:400}
 #ap .fast{position:absolute;top:calc(56px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:5px 12px;border-radius:14px;background:rgba(0,0,0,.6);font-size:13px;opacity:0;transition:opacity .2s}#ap .fast.show{opacity:1}
-#ap .sheet{z-index:3;position:absolute;left:0;right:0;bottom:0;background:#212121;border-radius:12px 12px 0 0;padding:6px 0 calc(10px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s}#ap .sheet.open{transform:none}
+#ap .sheet{max-height:82%;overflow-y:auto;touch-action:pan-y;z-index:3;position:absolute;left:0;right:0;bottom:0;background:#212121;border-radius:12px 12px 0 0;padding:6px 0 calc(10px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s}#ap .sheet.open{transform:none}
 #ap .sheet.sp{padding:4px 16px calc(16px + env(safe-area-inset-bottom))}#ap .sp h3{margin:10px 0 12px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.15)}
 #ap .sp .val{text-align:center;font-size:22px;font-weight:600;margin:14px 0 12px;font-variant-numeric:tabular-nums}
 #ap .sp .row{display:flex;align-items:center;gap:14px}#ap .sheet.sp button.pm{width:36px;height:36px;padding:0;flex:none;border-radius:50%;background:rgba(255,255,255,.1);font-size:0;position:relative}#ap .sheet.sp button.pm:before,#ap .sheet.sp button.pm.plus:after{content:'';position:absolute;left:50%;top:50%;width:12px;height:2px;margin:-1px 0 0 -6px;background:#fff}#ap .sheet.sp button.pm.plus:after{transform:rotate(90deg)}
@@ -2173,15 +2222,21 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
 @media (hover:hover) and (pointer:fine){#ap .sheet.sp{left:auto;right:12px;bottom:74px;width:330px;border-radius:12px;background:rgba(28,28,28,.92);transform:none;opacity:0;visibility:hidden;transition:opacity .15s}#ap .sheet.sp.open{opacity:1;visibility:visible}}
 #ap .sheet h3{margin:6px 16px 8px;font-size:15px;font-weight:500}#ap .sheet button{display:flex;justify-content:space-between;width:calc(100% - 32px);padding:12px 16px;font-size:14px}#ap .sheet button.sel{background:rgba(255,255,255,.1)}#ap .sheet button span{color:rgba(255,255,255,.6);font-variant-numeric:tabular-nums}`;
   document.head.appendChild(css);
-  const span = ART_B - ART_A, fmt = s => { s = Math.max(0, Math.round(s)); return Math.floor(s/60) + ':' + String(s%60).padStart(2, '0'); };
+  // The bar gives each chapter a width by the logarithm of its length, so that a one-minute chapter and a three-day
+  // coast can both be seen and dragged through; within a chapter, time runs evenly along it.
+  const CW = ART_CH.map(c => Math.log(1 + (c.b - c.a)/60e3)), CWs = CW.reduce((a, b) => a + b, 0), CF = CW.map((w, i) => CW.slice(0, i).reduce((a, b) => a + b, 0)/CWs);
+  const chAt = ms => { let i = ART_CH.findIndex(c => ms < c.b); return i < 0 ? ART_CH.length - 1 : i; };
+  const fOf = ms => { const i = chAt(ms), c = ART_CH[i]; return CF[i] + Math.min(1, Math.max(0, (ms - c.a)/(c.b - c.a)))*CW[i]/CWs; };
+  const msOf = f => { let i = CF.length - 1; while (i > 0 && CF[i] > f) i--; const c = ART_CH[i]; return c.a + Math.min(1, Math.max(0, (f - CF[i])*CWs/CW[i]))*(c.b - c.a); };
+  const fmt = ms => { const d = new Date(ms); return d.getUTCDate() + ' Apr ' + d.toISOString().slice(11, 19); };
   const el = document.createElement('div'); el.id = 'ap';
   el.innerHTML = `<div class="flash l"></div><div class="flash r"></div><div class="rip l"><b>◀◀◀</b><span></span></div><div class="rip r"><b>▶▶▶</b><span></span></div>
     <div class="fast">2x ▶▶</div><div class="cap"></div>
     <div class="ui">
-      <div class="top"><div class="ttl">Artemis II · the eclipse behind the Moon</div><button class="ic cc" aria-label="Captions">CC</button><button class="ic spd" aria-label="Playback speed">1x</button></div>
+      <div class="top"><div class="ttl">Artemis II</div><button class="ic cc" aria-label="Captions">CC</button><button class="ic spd" aria-label="Playback speed">1x</button></div>
       <div class="mid"><button class="sk" data-d="-15" aria-label="Back 15 seconds"><b>↺</b>15</button><button class="pp" aria-label="Play or pause"></button><button class="sk" data-d="15" aria-label="Forward 15 seconds"><b>↻</b>15</button></div>
       <div class="bot"><div class="info"><div class="tm"></div><button class="chb"></button></div>
-        <div class="bar">${ART_CH.map((c, i) => `<div class="seg" style="left:calc(${(c.a - ART_A)/span*100}% + ${i ? 2 : 0}px);width:calc(${(c.b - c.a)/span*100}% - ${(i ? 2 : 0) + (i < ART_CH.length - 1 ? 2 : 0)}px)"><i></i></div>`).join('')}<div class="tip"></div><div class="dot"></div></div></div>
+        <div class="bar">${ART_CH.map((c, i) => `<div class="seg" style="left:calc(${CF[i]*100}% + ${i ? 1 : 0}px);width:calc(${CW[i]/CWs*100}% - ${(i ? 1 : 0) + (i < ART_CH.length - 1 ? 1 : 0)}px)"><i></i></div>`).join('')}<div class="tip"></div><div class="dot"></div></div></div>
     </div>
     <div class="thin"><i></i></div>
     <div class="sheet"></div>`;
@@ -2189,7 +2244,9 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
   const $ = q => el.querySelector(q), ui = $('.ui'), bar = $('.bar'), dot = $('.dot'), tip = $('.tip'), sheet = $('.sheet');
   const segs = [...el.querySelectorAll('.seg')], fills = segs.map(x => x.querySelector('i'));
   const PLAY = '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M8 5v14l11-7z"/></svg>', PAUSE = '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
-  let rate = 1, paused = false, held = false, caps = true, hideT = 0, lastW = performance.now(), ended = false, cur = ART_A, started = false, busy = false, shown = {};
+  let rate = 1, auto = true, paused = false, held = false, caps = true, hideT = 0, lastW = performance.now(), ended = false, started = false, busy = false, shown = {};
+  let cur = ART.start === 'eclipse' ? ART_EA : ART.start === 'earthset' ? ART_ES - 120e3 : ART.start === 'earthshine' ? ART_CH.find(c => c.name === 'Blue craters').a : ART_A;
+  const eff = () => auto ? ART_CH[chAt(cur)].rate : rate, skip = () => 15e3*Math.max(1, eff());   // (a skip is 15 seconds of watching)
   const now = () => cur;
   const seek = ms => { cur = Math.min(ART_B, Math.max(ART_A, ms)); timeOffset = cur - Date.now(); ended = cur >= ART_B; touch(); };
   const showUI = keep => { el.classList.remove('off'); clearTimeout(hideT); if (!keep && !paused && !ended) hideT = setTimeout(() => { if (!el.classList.contains('drag') && !sheet.classList.contains('open')) el.classList.add('off'); }, 3000); };
@@ -2241,7 +2298,7 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
       tapT = t; if (ended){ seek(ART_A); paused = false; } else paused = !paused; showUI(); return;
     }
     if (!side && tapSide === 0 && tapN >= 1 && t - tapT < 320 && (ART.yaw || ART.pit)){ ART.yaw = ART.pit = 0; tapN = 0; clearTimeout(tapH); touch(); return; }
-    if (side && side === tapSide && t - tapT < 320){ tapN++; clearTimeout(tapH); seek(now() + 15e3*side); ripple(side, tapN); tapT = t; return; }
+    if (side && side === tapSide && t - tapT < 320){ tapN++; clearTimeout(tapH); seek(now() + skip()*side); ripple(side, tapN); tapT = t; return; }
     tapSide = side; tapN = 1; tapT = t;
     clearTimeout(tapH); tapH = setTimeout(() => { el.classList.contains('off') ? showUI() : hideUI(); }, side ? 300 : 0);
   });
@@ -2252,37 +2309,37 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
   addEventListener('keydown', e => {                          // as on YouTube: space or K, the arrows, J and L, C for captions
     const k = e.key.toLowerCase();
     if (k === ' ' || k === 'k'){ if (ended){ seek(ART_A); paused = false; } else paused = !paused; }
-    else if (k === 'arrowleft' || k === 'j'){ seek(cur - 15e3); flash(-1); return e.preventDefault(); } else if (k === 'arrowright' || k === 'l'){ seek(cur + 15e3); flash(1); return e.preventDefault(); }
+    else if (k === 'arrowleft' || k === 'j'){ seek(cur - skip()); flash(-1); return e.preventDefault(); } else if (k === 'arrowright' || k === 'l'){ seek(cur + skip()); flash(1); return e.preventDefault(); }
     else if (k === 'c') caps = !caps; else return;
     e.preventDefault(); showUI();
   }, true);
   // the buttons
-  el.querySelectorAll('.sk').forEach(b => b.addEventListener('click', () => { seek(now() + 1000*b.dataset.d); showUI(); }));
+  el.querySelectorAll('.sk').forEach(b => b.addEventListener('click', () => { seek(now() + skip()*Math.sign(b.dataset.d)); showUI(); }));
   $('.pp').addEventListener('click', () => { if (ended){ seek(ART_A); paused = false; } else paused = !paused; showUI(); });
   $('.cc').addEventListener('click', () => { caps = !caps; showUI(); });
   const openSheet = (title, items) => { sheet.classList.remove('sp'); sheet.innerHTML = `<h3>${title}</h3>` + items.map((it, k) => `<button data-k="${k}" class="${it.sel ? 'sel' : ''}">${it.label}<span>${it.note || ''}</span></button>`).join('');
     sheet.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { items[b.dataset.k].go(); sheet.classList.remove('open'); showUI(); })); sheet.classList.add('open'); showUI(true); };
   // playback speed: the value, a slider with - and +, and a row of presets (laid out as on YouTube)
-  const SP_LO = 0.25, SP_HI = 30, spF = r => Math.log(r/SP_LO)/Math.log(SP_HI/SP_LO), spR = f => { const r = SP_LO*Math.pow(SP_HI/SP_LO, Math.min(1, Math.max(0, f))); return r < 2 ? Math.round(r*20)/20 : r < 10 ? Math.round(r*2)/2 : Math.round(r); };
-  const spShow = () => { if (!sheet.classList.contains('sp')) return; sheet.querySelector('.val').textContent = rate.toFixed(2) + 'x'; const f = 100*spF(rate) + '%'; sheet.querySelector('.sl i').style.width = f; sheet.querySelector('.sl u').style.left = f;
-    sheet.querySelectorAll('.pre button').forEach(b => b.classList.toggle('sel', +b.dataset.r === rate)); };
-  const spSet = r => { rate = Math.min(SP_HI, Math.max(SP_LO, r)); spShow(); };
+  const SP_LO = 0.25, SP_HI = 10000, spFmt = r => r < 10 ? String(Math.round(r*100)/100) : String(Math.round(r)), spF = r => Math.log(r/SP_LO)/Math.log(SP_HI/SP_LO), spR = f => { const r = SP_LO*Math.pow(SP_HI/SP_LO, Math.min(1, Math.max(0, f))); return r < 2 ? Math.round(r*20)/20 : r < 10 ? Math.round(r*2)/2 : +r.toPrecision(2); };
+  const spShow = () => { if (!sheet.classList.contains('sp')) return; const e = eff(); sheet.querySelector('.val').textContent = (auto ? 'Auto \u00b7 ' : '') + (e < 10 ? e.toFixed(2) : Math.round(e)) + 'x'; const f = 100*spF(e) + '%'; sheet.querySelector('.sl i').style.width = f; sheet.querySelector('.sl u').style.left = f;
+    sheet.querySelectorAll('.pre button').forEach(b => b.classList.toggle('sel', b.dataset.r === 'auto' ? auto : !auto && +b.dataset.r === rate)); };
+  const spSet = r => { if (r === 'auto') auto = true; else { auto = false; rate = Math.min(SP_HI, Math.max(SP_LO, r)); } spShow(); };
   $('.spd').addEventListener('click', () => {
     if (sheet.classList.contains('open') && sheet.classList.contains('sp')){ sheet.classList.remove('open'); return; }
     sheet.classList.add('sp');
     sheet.innerHTML = `<h3>Playback speed</h3><div class="val"></div><div class="row"><button class="pm" data-s="-1" aria-label="Slower"></button><div class="sl"><i></i><u></u></div><button class="pm plus" data-s="1" aria-label="Faster"></button></div>
-      <div class="pre">` + [1, 2, 5, 10, 30].map(r => `<button data-r="${r}">${r < 10 ? r.toFixed(1) : r}${r === 1 ? '<small>Normal</small>' : ''}</button>`).join('') + `</div>`;
-    sheet.querySelectorAll('.pm').forEach(b => b.addEventListener('click', () => { const d = +b.dataset.s, st = (rate < 2 || (rate === 2 && d < 0)) ? 0.25 : (rate < 10 || (rate === 10 && d < 0)) ? 1 : 5; spSet(Math.round((rate + d*st)*20)/20); }));
-    sheet.querySelectorAll('.pre button').forEach(b => b.addEventListener('click', () => spSet(+b.dataset.r)));
+      <div class="pre">` + ['auto', 1, 10, 100, 1000].map(r => `<button data-r="${r}">${r === 'auto' ? 'Auto' : r}${r === 1 ? '<small>Real time</small>' : ''}</button>`).join('') + `</div>`;
+    sheet.querySelectorAll('.pm').forEach(b => b.addEventListener('click', () => { const d = +b.dataset.s, e = eff(), lim = [[2, 0.25], [10, 1], [100, 10], [1000, 100], [1e9, 1000]], st = lim.find(l => e < l[0] || (e === l[0] && d < 0))[1]; spSet(Math.round((e + d*st)*20)/20); }));
+    sheet.querySelectorAll('.pre button').forEach(b => b.addEventListener('click', () => spSet(b.dataset.r === 'auto' ? 'auto' : +b.dataset.r)));
     const sl = sheet.querySelector('.sl'), at = e => { const r = sl.getBoundingClientRect(); spSet(spR((e.clientX - r.left)/r.width)); };
     sl.addEventListener('pointerdown', e => { sl.setPointerCapture(e.pointerId); sl.dataset.d = 1; at(e); });
     sl.addEventListener('pointermove', e => { if (sl.dataset.d) at(e); });
     for (const t of ['pointerup', 'pointercancel']) sl.addEventListener(t, () => { delete sl.dataset.d; });
     sheet.classList.add('open'); spShow(); showUI(true);
   });
-  $('.chb').addEventListener('click', () => openSheet('Chapters', ART_CH.map(c => ({ label: c.name, note: fmt((c.a - ART_A)/1000), sel: now() >= c.a && now() < c.b, go: () => seek(c.a) }))));
+  $('.chb').addEventListener('click', () => openSheet('Chapters', ART_CH.map(c => ({ label: c.name, note: fmt(c.a).slice(0, -3), sel: now() >= c.a && now() < c.b, go: () => seek(c.a) }))));
   // the bar: drag the dot (or press anywhere on the bar and slide)
-  const msAt = x => { const r = bar.getBoundingClientRect(); return ART_A + Math.min(1, Math.max(0, (x - r.left)/r.width))*span; };
+  const msAt = x => { const r = bar.getBoundingClientRect(); return msOf(Math.min(1, Math.max(0, (x - r.left)/r.width))); };
   bar.addEventListener('pointerdown', e => { e.stopPropagation(); bar.setPointerCapture(e.pointerId); bar.classList.add('drag'); el.classList.add('drag'); seek(msAt(e.clientX)); showUI(true); });
   bar.addEventListener('pointermove', e => { if (bar.classList.contains('drag')) seek(msAt(e.clientX)); });
   const end = () => { bar.classList.remove('drag'); el.classList.remove('drag'); showUI(); };
@@ -2290,23 +2347,24 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
   showUI();
   setInterval(() => artPlayer && artPlayer.sync(), 100);    // (kept going between redraws, which come only every couple of seconds while still)
   return {
-    get busy(){ return busy; }, seek,
+    get busy(){ return busy; }, get eyeRate(){ return paused || ended ? 1 : Math.max(1, (held ? 2 : 1)*eff()); }, seek,
     sync(fromDraw){                                           // the clock, then what is shown
       if (fromDraw) started = true;                           // (the clock starts with the first picture, not while loading)
       const w = performance.now(), d = started ? Math.min(0.5, (w - lastW)/1000) : 0; lastW = w;
-      const r = paused || ended ? 0 : held ? 2*rate : rate;
-      cur = Math.min(ART_B, Math.max(ART_A, cur + r*d*1000)); timeOffset = cur - Date.now();
+      const r = paused || ended ? 0 : (held ? 2 : 1)*eff(), ci = chAt(cur), nx = ART_CH[ci + 1];
+      let to = cur + r*d*1000; if (nx && to > nx.a && nx.rate < ART_CH[ci].rate && auto) to = nx.a;   // (a fast chapter does not overrun into a slow one)
+      cur = Math.min(ART_B, Math.max(ART_A, to)); timeOffset = cur - Date.now();
       const ms = cur; if (ms >= ART_B && !ended){ ended = true; showUI(true); }
-      const f = (ms - ART_A)/span, t = (ms - ART_A)/1000, c = ART_CH.find(c => ms < c.b) || ART_CH[ART_CH.length - 1];
+      const f = fOf(ms), c = ART_CH[chAt(ms)];
       const set = (k, v, fn) => { if (shown[k] !== v){ shown[k] = v; fn(v); } };
       const bw = bar.clientWidth || 1, tl = Math.min(bw - 70, Math.max(70, f*bw));
       dot.style.left = (f*100) + '%'; tip.style.left = tl + 'px'; $('.thin i').style.width = (f*100) + '%';
       ART_CH.forEach((ch, k) => { fills[k].style.width = Math.min(100, Math.max(0, (ms - ch.a)/(ch.b - ch.a)*100)) + '%'; segs[k].classList.toggle('cur', ch === c); });
-      set('tm', fmt(t), v => { $('.tm').innerHTML = `${v} <span>/ ${fmt(span/1000)}</span>`; tip.innerHTML = `<b>${c.name}</b>${v} · ${new Date(ms).toISOString().slice(11, 19)} UTC`; });
+      set('tm', fmt(ms), v => { $('.tm').innerHTML = `${v} <span>UTC</span>`; tip.innerHTML = `<b>${c.name}</b>${v} UTC`; });
       set('ch', c.name, v => { $('.chb').textContent = v + ' ›'; });
       set('pp', ended ? 2 : paused ? 1 : 0, v => { $('.pp').innerHTML = v === 2 ? '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg>' : v ? PLAY : PAUSE; });
-      set('spd', (held ? 2*rate : rate) + 'x', v => { $('.spd').textContent = v; }); set('cc', caps, v => $('.cc').classList.toggle('on', v));
-      const cap = caps && CAP.find(q => t >= q[0] && t < q[1]); set('cap', cap ? cap[2] : '', v => { $('.cap').textContent = v; });
+      set('spd', spFmt((held ? 2 : 1)*eff()) + 'x', v => { $('.spd').textContent = v; }); set('auto', auto + '|' + eff(), () => spShow()); set('cc', caps, v => $('.cc').classList.toggle('on', v));
+      const cap = caps && CAP.find(q => ms >= q[0] && ms < q[1]); set('cap', cap ? cap[2] : '', v => { $('.cap').textContent = v; });
       busy = !!r && (r !== 1 || (ART.turn > 0 && ART.turn < 1));
     } };
 })() : null;
@@ -2875,7 +2933,8 @@ function lumDigest(){
     const LaBody = Math.max(0.25*LD*Math.pow(Math.min(Lw, LD)/LD, 0.8)*Math.max(1, Lw/LD), body >= 1 && cntNS ? sumNS/cntNS : 0);
     La = Math.exp(Math.log(LaField)*(1 - body) + Math.log(Math.max(LaBody, LaField))*body); }
   else La = LaField;
-  if (ART && (ART.mode === 'eclipse' || ART.mode === 'start') && S && !(ART.turn > 0.5)){
+  if (ART) ART.black = 0;
+  if (ART && S && artEcl(nowMs())){
     // Looking at the eclipse the eye rests on the bright ring at the Moon's edge, not on the average of the whole
     // window, and sets its level by it: so the ring is the brightest thing, and the glow fades from it into a black,
     // starry sky - as the crew's photographs and words have it - rather than lighting the whole view grey.
@@ -2887,7 +2946,7 @@ function lumDigest(){
     // after the sun set behind the moon, you can see earthshine" - where a screen, with its far smaller range, cannot)
     // Over twenty minutes the rods adapt, and the eye's level sinks toward the Earth-lit side: its craters, faintly
     // blue, grow clearer while the ring glares the more ("these human eyes that have had twenty minutes to adjust").
-    const dk = Math.min(1, Math.max(0, (nowMs() - ART_A - 180e3)/1020e3)), kE = 12*Math.pow(2.5/12, dk*dk*(3 - 2*dk));
+    const dk = Math.min(1, Math.max(0, (nowMs() - ART_EA - 180e3)/1020e3)), kE = 12*Math.pow(2.5/12, dk*dk*(3 - 2*dk));
     La = Math.max(La, Math.min(0.6*Lz(rho*S.sunRad), kE*S.Eearth*0.12/Math.PI));
     ART.black = 0.8*Lz(4.5*rM);                             // (the faint glow a Moon's width out is the eye's black: it fades into the dark)
   }
@@ -2907,7 +2966,7 @@ function draw(s, now, still){
   // full sharpness, every couple of seconds or as often as the eye is adapting - not as a moving one, which is drawn
   // smaller and enlarged. Only the turn to the Earth-lit edge is drawn as motion.)
   if (ART){
-    if (ART.mode === 'eclipse'){                              // the clock holds at the end (the player can take it back)
+    {                                                         // the clock holds at the end (the player can take it back)
       const ms = nowMs(); if (ms > ART_B){ timeOffset -= ms - ART_B; S = astro(ART_B); S.wx = weather(ART_B); }
       if (ms < ART_A){ timeOffset += ART_A - ms; S = astro(ART_A); S.wx = weather(ART_A); }
     }
@@ -2925,12 +2984,12 @@ function draw(s, now, still){
 
   // 1) eye adaptation: average luminance of a small rendering of the same view
   if (!lumSync && now - lastLum > (still === false ? 200 : 120)) lumRequest(v, now);
-  const dt = Math.min(2.5, (now - (draw.prev || now))/1000); draw.prev = now;   // (still pictures may be seconds apart: the eye keeps real time)
+  const dt = Math.min(2.5, (now - (draw.prev || now))/1000)*(artPlayer ? artPlayer.eyeRate : 1); draw.prev = now;   // (still pictures may be seconds apart: the eye keeps real time - or, in the Artemis flight, the flight's time: played fast, it adapts as fast)
   // Light adaptation is fast. Dark adaptation has two stages (Hecht's curve): a fast neural stage, then slow
   // pigment regeneration. After daylight: ~3 log units at once, then ~4 s per log unit (time-compressed from
   // minutes) so the night side appears within seconds. After the Sun (heavy bleaching): only ~1.5 log units
   // at once and ~20 s per log unit, so its afterglow keeps you dazzled and a setting Sun's glow stays small.
-  const artEye = ART && ART.mode === 'eclipse' ? (nowMs() - ART_A)/40e3 : 2;
+  const artEye = ART && artEcl(nowMs()) ? (nowMs() - ART_EA)/40e3 : 2;
   if (artEye < 1){                                           // "a hole in the universe": glasses just off, the eye settling to the dark within seconds
     const x = Math.max(0, Math.min(1, (artEye - 0.1)/0.9)), e = x*x*(3 - 2*x);
     logLa = 3.5 + (Math.min(targetLogLa, 3.5) - 3.5)*e; bleach = logLa;   // (redrawn sharp, as often as the eye adapts: see frame)
@@ -3309,7 +3368,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(()=>{}); } catch(e){} }
 window.__astroTest = ms => { const a = astro(ms); const ll = v => { const l = len(v); return [Math.atan2(v[0], v[2])/D2R, Math.asin(v[1]/l)/D2R, l]; }; const J = a.J2Wr; return { sun: ll(a.sun), moon: ll(a.moon), pl: a.planets.map(p => [p.mag.toFixed(2), (Math.atan2(p.dir[1],p.dir[0])/D2R+360)%360, Math.asin(p.dir[2])/D2R]) }; };
-window.__earth = { get detail(){ return DETAIL.state(); }, get alt(){return alt;}, set alt(v){alt=v; touch();}, get pitch(){return pitch;}, set pitch(v){pitch=v; touch();}, get tiltNow(){ return tiltNow(); }, get pitchMax(){ return pitchMax(); },
+window.__earth = { moonTrue: ms => artHerm(ART_MOON, (ms - ART_T0)/1000), fn: { astro, artCam, artHerm, norm, cross, sc, add, sub, dot, len, mulMV, AU_ER }, get detail(){ return DETAIL.state(); }, get alt(){return alt;}, set alt(v){alt=v; touch();}, get pitch(){return pitch;}, set pitch(v){pitch=v; touch();}, get tiltNow(){ return tiltNow(); }, get pitchMax(){ return pitchMax(); },
   twist(a){ rotateCam(R[2], a); touch(); }, zoom(f){ setAlt(alt*f); touch(); }, tilt(d){ tiltBy(d); touch(); },
   faceDirOff(d, deg){ const b = norm(d); const ax = norm(cross(b,[0,1,0])); this.faceDir(rot(b, ax, deg*D2R)); },
   faceDir(d){ R = northUp(norm(d)); touch(); },
