@@ -2104,8 +2104,15 @@ function artPose(){
   if (ART.mode === 'earthshine'){ look = edge; CSS_PIX = CSS_PIX0; }
   else if (ART.mode === 'earthset') CSS_PIX = CSS_PIX0;
   else { look = norm(add(sc(look, 1 - ART.turn), sc(edge, ART.turn))); CSS_PIX = Math.exp(Math.log(wide)*(1 - ART.turn) + Math.log(CSS_PIX0)*ART.turn); }
-  const vb = sc(look, -1), up = norm(sub([0, 1, 0], sc(vb, vb[1])));
-  return { vr: cross(up, vb), vu: up, vb, cam };
+  let vb = sc(look, -1), up = norm(sub([0, 1, 0], sc(vb, vb[1]))), vr = cross(up, vb);
+  // Looking around: the eye stays in the capsule and turns - sideways about its upright, then up or down.
+  if (ART.yaw || ART.pit){
+    const cy = Math.cos(ART.yaw), sy = Math.sin(ART.yaw), cp = Math.cos(ART.pit), sp = Math.sin(ART.pit);
+    const f0 = sc(vb, -1), f1 = add(sc(f0, cy), sc(vr, sy)), r1 = sub(sc(vr, cy), sc(f0, sy));
+    const f2 = add(sc(f1, cp), sc(up, sp)), u2 = sub(sc(up, cp), sc(f1, sp));
+    vb = sc(f2, -1); up = u2; vr = r1;
+  }
+  return { vr, vu: up, vb, cam };
 }
 // The player for the Artemis eclipse, laid out like YouTube's on a phone, each part there for the reason it is there:
 //  - a tap shows or hides the controls, and they hide by themselves after 3 s while playing, so the picture is clear
@@ -2185,17 +2192,27 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
     down = { x: e.clientX, t: performance.now() };
     pressT = setTimeout(() => { held = true; $('.fast').classList.add('show'); hideUI(); }, 450);
   });
+  // drag on the picture: look around (double-tap the middle to look back at the Moon)
+  el.addEventListener('pointermove', e => {
+    if (!down || held) return;
+    if (!down.drag && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) return;
+    if (!down.drag){ down.drag = true; clearTimeout(pressT); down.px = e.clientX; down.py = e.clientY; try { el.setPointerCapture(e.pointerId); } catch (_){} }
+    ART.yaw = (ART.yaw || 0) - (e.clientX - down.px)*CSS_PIX; ART.pit = Math.max(-1.45, Math.min(1.45, (ART.pit || 0) + (e.clientY - down.py)*CSS_PIX));
+    down.px = e.clientX; down.py = e.clientY; touch();
+  });
   el.addEventListener('pointerup', e => {
     e.stopPropagation(); clearTimeout(pressT);
+    if (down && down.drag){ down = null; return; }
     if (held){ held = false; $('.fast').classList.remove('show'); down = null; return; }
     if (!down) return; const x = down.x; down = null;
     const side = x < innerWidth*0.35 ? -1 : x > innerWidth*0.65 ? 1 : 0, t = performance.now();
+    if (!side && tapSide === 0 && tapN >= 1 && t - tapT < 320 && (ART.yaw || ART.pit)){ ART.yaw = ART.pit = 0; tapN = 0; clearTimeout(tapH); touch(); return; }
     if (side && side === tapSide && t - tapT < 320){ tapN++; clearTimeout(tapH); seek(now() + 15e3*side); ripple(side, tapN); tapT = t; return; }
     tapSide = side; tapN = 1; tapT = t;
     clearTimeout(tapH); tapH = setTimeout(() => { el.classList.contains('off') ? showUI() : hideUI(); }, side ? 300 : 0);
   });
   const letGo = () => { clearTimeout(pressT); held = false; down = null; $('.fast').classList.remove('show'); };
-  el.addEventListener('pointercancel', letGo); el.addEventListener('pointerleave', letGo); addEventListener('blur', letGo);
+  el.addEventListener('pointercancel', letGo); el.addEventListener('pointerleave', e => { if (!(down && down.drag)) letGo(); }); addEventListener('blur', letGo);
   el.addEventListener('contextmenu', e => e.preventDefault());
   for (const t of ['pointermove', 'touchstart', 'touchmove', 'touchend', 'wheel', 'dblclick', 'click']) el.addEventListener(t, e => e.stopPropagation());
   addEventListener('keydown', e => {                          // as on YouTube: space or K, the arrows, J and L, C for captions
