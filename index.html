@@ -707,12 +707,6 @@ void main(){
       // it is then simply shown in the photograph's colours - for land taken as sea would glitter.)
       float sea = (1.0 - smoothstep(0.012, 0.03, lum(dF.rgb)))*smoothstep(0.8, 1.1, dF.b/(max(dF.r, dF.g) + 0.002));
       float unsure = smoothstep(0.02, 0.2, water)*smoothstep(0.02, 0.2, 1.0 - water);
-      // (Seen from close by - a pixel under about 50 m - the photograph also decides where the map is sure of sea: a
-      // 10 km map puts a cape, a sandbar or an island wholly in the water. Launch pad 39B is on such a shore.)
-      unsure = max(unsure, smoothstep(0.02, 0.2, water)*(1.0 - smoothstep(4.7e-6, 1.9e-5, fpx)));
-      // (...and where the photograph finds land that the app's own picture has as sea, that picture's colour there is
-      // the sea's and cannot be the land's: the photograph's own colour is used, as it comes)
-      fine = mix(fine, dF.rgb, water*(1.0 - sea)*unsure);
       water = mix(water, sea, w*unsure);
       // (the open sea is not photographed, and keeps the colour the app works out from the light; inshore water takes
       // the photograph's - shallows, silt - like the land beside it)
