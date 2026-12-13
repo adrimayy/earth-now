@@ -2071,7 +2071,8 @@ function artCam(ms, A){
 }
 // The flight in chapters, on its own clock, so that it can be skipped and dragged through like a video and look the
 // same whichever way a moment is reached. Times are UTC, from the mission events listed with the tracking data.
-// `rate` is the pace of each chapter when the speed is left on Auto: the long coasts run fast, the events slower, and
+// `rate` is each chapter's nominal pace (it sets how long its captions stay up at a chosen speed; Auto has its own
+// one-minute pace, set in the player). It was the Auto pace once: the long coasts run fast, the events slower, and
 // the eclipse in under four minutes: its first minute in real time (the eye coming back from the Sun), the rest at
 // 12x to 30x - the eye keeps the flight's clock, so its twenty minutes of dark adaptation still happen, only faster.
 // The eclipse: the crew wore eclipse glasses until the Sun was gone, so their eyes were not dazzled: the Moon was "a
@@ -2150,8 +2151,43 @@ function artPose(){
 //    moment under the finger are shown above it
 //  - top right: captions (Victor Glover's own words at the moments he describes) and playback speed
 const artPlayer = ART ? (() => {
+  // Auto pace: the whole flight in one minute, slowing down where the crew took the most photographs. The counts are
+  // the photos in each half hour from 2 April 00:00 UTC on the Artemis II Photo Timeline (artemistimeline.com), 292 of
+  // them inside the tracked flight: a quarter of the minute is spread evenly over the nine days, three quarters in
+  // proportion to the photos (lightly smoothed) - so the far side, Earthset and the eclipse get the seconds, and the
+  // empty coasts flash by. V is that minute's clock: Vof(flight time) = seconds watched, msOfV its inverse.
+  const PH = '4:1,9:3,24:6,25:5,37:9,38:2,41:4,42:3,43:1,44:3,45:4,46:2,47:4,48:6,49:1,73:1,76:2,95:8,100:1,105:1,106:1,111:1,127:1,128:1,142:3,145:1,151:1,152:1,157:2,178:1,196:1,198:1,199:4,203:2,222:1,226:2,227:2,228:5,229:6,230:14,231:5,232:5,233:3,234:2,235:12,236:9,237:50,238:12,241:10,242:10,243:2,245:1,264:1,265:2,266:1,267:4,268:2,277:3,278:1,279:1,282:2,283:2,285:5,287:1,303:1,320:1,330:1,336:1,339:2,343:8,367:1,370:1,371:1,376:1,423:1,424:3,427:1,428:3,430:2';
+  const VT = (() => { const B0 = Date.parse('2026-04-02T00:00:00Z'), H = 1800e3, n = Math.ceil((ART_B - B0)/H), w = new Array(n + 2).fill(0);
+    PH.split(',').forEach(x => { const [k, c] = x.split(':'); if (+k < n) w[+k + 1] = +c; });
+    const i0 = Math.floor((ART_A - B0)/H), T = [ART_A], W = [];
+    for (let i = i0; i < n; i++){ const a = Math.max(ART_A, B0 + i*H), b = Math.min(ART_B, B0 + (i + 1)*H); T.push(b); W.push([(b - a)/H, (w[i] + 2*w[i + 1] + w[i + 2])/4*(b - a)/H]); }
+    const sd = W.reduce((q, x) => q + x[0], 0), sp = W.reduce((q, x) => q + x[1], 0), V = [0];
+    W.forEach(x => V.push(V[V.length - 1] + 60*(0.25*x[0]/sd + 0.75*x[1]/sp)));
+    return { T, V }; })();
+  const vSeg = (A, x) => { let lo = 0, hi = A.length - 1; while (hi - lo > 1){ const m = (lo + hi) >> 1; if (A[m] <= x) lo = m; else hi = m; } return lo; };
+  const Vof = ms => { ms = Math.min(ART_B, Math.max(ART_A, ms)); const i = vSeg(VT.T, ms); return VT.V[i] + (ms - VT.T[i])/(VT.T[i + 1] - VT.T[i])*(VT.V[i + 1] - VT.V[i]); };
+  const msOfV = v => { v = Math.min(60, Math.max(0, v)); const i = vSeg(VT.V, v); return VT.T[i] + (v - VT.V[i])/(VT.V[i + 1] - VT.V[i])*(VT.T[i + 1] - VT.T[i]); };
+  const autoRate = ms => { const i = vSeg(VT.T, Math.min(ART_B - 1, Math.max(ART_A, ms))); return (VT.T[i + 1] - VT.T[i])/1000/(VT.V[i + 1] - VT.V[i]); };
   const D = x => Date.parse('2026-04-' + x + 'Z'), ev = (t, text, secs = 9) => { const c = ART_CH.find(c => t < c.b) || ART_CH[ART_CH.length - 1]; return [t, t + secs*1000*c.rate, text]; };
   const eq = (a, b, text) => [ART_EA + a*1000, ART_EA + b*1000, text];
+  const hi = (t, text, secs = 2.6) => [t, msOfV(Vof(t) + secs), text];
+  const CAPA = [                                              // the one-minute cut: a few words at each moment it slows for
+    hi(ART_A, '2 April 2026. Orion leaves its rocket, three and a half hours after launch.', 3),
+    hi(D('02T11:00:00'), 'A day in high orbit round the Earth.'),
+    hi(D('02T18:30:00'), 'The Earth from 70,000 km.'),
+    hi(D('02T23:40:00'), 'The burn for the Moon, then through the Earth\u2019s shadow.'),
+    hi(D('03T08:00:00'), 'Three days\u2019 coast. (The clouds are today\u2019s, not April\u2019s.)'),
+    hi(D('03T23:30:00'), 'A crescent Earth behind.'),
+    hi(D('06T17:00:00'), 'The Moon swells ahead.'),
+    hi(D('06T21:30:00'), 'Round the far side.'),
+    hi(ART_ES - 60e3, 'Earthset.', 2),
+    hi(D('06T23:00:00'), 'Closest: 8,282 km from the Moon\u2019s centre.', 2),
+    hi(ART_ER - 60e3, 'Earthrise.', 2),
+    hi(ART_EA - 120e3, 'The Sun goes behind the Moon: a total eclipse.', 3),
+    hi(ART_EB, 'Heading home.'),
+    hi(D('09T03:30:00'), 'The Earth grows again.'),
+    hi(D('10T19:30:00'), 'The Earth swells ahead.'),
+    hi(ART_B - 600e3, 'Tracking ends four minutes before entry. Splashdown: 00:07 UTC, 11 April.', 60) ];
   const CAP = [                                               // what is happening, at the moment it happens...
     [ART_B - 420e3, ART_B + 1, 'Tracking ends here. Orion met the air at 23:53 UTC and splashed down in the Pacific at 00:07 UTC on 11 April.'],
     ev(ART_A, '2 April 2026, 01:59 UTC. Orion has just left the rocket\u2019s upper stage, 3 h 24 min after launch from Kennedy Space Center. NASA\u2019s tracking starts here.', 10),
@@ -2223,12 +2259,10 @@ const artPlayer = ART ? (() => {
 @media (hover:hover) and (pointer:fine){#ap .sheet.sp{left:auto;right:12px;bottom:74px;width:330px;border-radius:12px;background:rgba(28,28,28,.92);transform:none;opacity:0;visibility:hidden;transition:opacity .15s}#ap .sheet.sp.open{opacity:1;visibility:visible}}
 #ap .sheet h3{margin:6px 16px 8px;font-size:15px;font-weight:500}#ap .sheet button{display:flex;justify-content:space-between;width:calc(100% - 32px);padding:12px 16px;font-size:14px}#ap .sheet button.sel{background:rgba(255,255,255,.1)}#ap .sheet button span{color:rgba(255,255,255,.6);font-variant-numeric:tabular-nums}`;
   document.head.appendChild(css);
-  // The bar gives each chapter a width by the logarithm of its length, so that a one-minute chapter and a three-day
-  // coast can both be seen and dragged through; within a chapter, time runs evenly along it.
-  const CW = ART_CH.map(c => Math.log(1 + (c.b - c.a)/60e3)), CWs = CW.reduce((a, b) => a + b, 0), CF = CW.map((w, i) => CW.slice(0, i).reduce((a, b) => a + b, 0)/CWs);
+  // The bar is that minute: each chapter is as wide as its share of it.
   const chAt = ms => { let i = ART_CH.findIndex(c => ms < c.b); return i < 0 ? ART_CH.length - 1 : i; };
-  const fOf = ms => { const i = chAt(ms), c = ART_CH[i]; return CF[i] + Math.min(1, Math.max(0, (ms - c.a)/(c.b - c.a)))*CW[i]/CWs; };
-  const msOf = f => { let i = CF.length - 1; while (i > 0 && CF[i] > f) i--; const c = ART_CH[i]; return c.a + Math.min(1, Math.max(0, (f - CF[i])*CWs/CW[i]))*(c.b - c.a); };
+  const CF = ART_CH.map(c => Vof(c.a)/60), CW = ART_CH.map(c => (Vof(c.b) - Vof(c.a))/60), CWs = 1;
+  const fOf = ms => Vof(ms)/60, msOf = f => msOfV(60*f);
   const fmt = ms => { const d = new Date(ms); return d.getUTCDate() + ' Apr ' + d.toISOString().slice(11, 19); };
   const el = document.createElement('div'); el.id = 'ap';
   el.innerHTML = `<div class="flash l"></div><div class="flash r"></div><div class="rip l"><b>◀◀◀</b><span></span></div><div class="rip r"><b>▶▶▶</b><span></span></div>
@@ -2247,7 +2281,7 @@ const artPlayer = ART ? (() => {
   const PLAY = '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M8 5v14l11-7z"/></svg>', PAUSE = '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
   let rate = 1, auto = true, paused = false, held = false, caps = true, hideT = 0, lastW = performance.now(), ended = false, started = false, busy = false, shown = {};
   let cur = ART.start === 'eclipse' ? ART_EA : ART.start === 'earthset' ? ART_ES - 120e3 : ART.start === 'earthshine' ? ART_CH.find(c => c.name === 'Blue craters').a : ART_A;
-  const eff = () => auto ? ART_CH[chAt(cur)].rate : rate, skip = () => 15e3*Math.max(1, eff());   // (a skip is 15 seconds of watching)
+  const eff = () => auto ? autoRate(cur) : rate, skipTo = side => auto ? msOfV(Vof(cur) + 15*side) : cur + side*15e3*Math.max(1, rate);   // (a skip is 15 seconds of watching)
   const now = () => cur;
   const seek = ms => { cur = Math.min(ART_B, Math.max(ART_A, ms)); timeOffset = cur - Date.now(); ended = cur >= ART_B; touch(); };
   const showUI = keep => { el.classList.remove('off'); clearTimeout(hideT); if (!keep && !paused && !ended) hideT = setTimeout(() => { if (!el.classList.contains('drag') && !sheet.classList.contains('open')) el.classList.add('off'); }, 3000); };
@@ -2299,7 +2333,7 @@ const artPlayer = ART ? (() => {
       tapT = t; if (ended){ seek(ART_A); paused = false; } else paused = !paused; showUI(); return;
     }
     if (!side && tapSide === 0 && tapN >= 1 && t - tapT < 320 && (ART.yaw || ART.pit)){ ART.yaw = ART.pit = 0; tapN = 0; clearTimeout(tapH); touch(); return; }
-    if (side && side === tapSide && t - tapT < 320){ tapN++; clearTimeout(tapH); seek(now() + skip()*side); ripple(side, tapN); tapT = t; return; }
+    if (side && side === tapSide && t - tapT < 320){ tapN++; clearTimeout(tapH); seek(skipTo(side)); ripple(side, tapN); tapT = t; return; }
     tapSide = side; tapN = 1; tapT = t;
     clearTimeout(tapH); tapH = setTimeout(() => { el.classList.contains('off') ? showUI() : hideUI(); }, side ? 300 : 0);
   });
@@ -2310,19 +2344,19 @@ const artPlayer = ART ? (() => {
   addEventListener('keydown', e => {                          // as on YouTube: space or K, the arrows, J and L, C for captions
     const k = e.key.toLowerCase();
     if (k === ' ' || k === 'k'){ if (ended){ seek(ART_A); paused = false; } else paused = !paused; }
-    else if (k === 'arrowleft' || k === 'j'){ seek(cur - skip()); flash(-1); return e.preventDefault(); } else if (k === 'arrowright' || k === 'l'){ seek(cur + skip()); flash(1); return e.preventDefault(); }
+    else if (k === 'arrowleft' || k === 'j'){ seek(skipTo(-1)); flash(-1); return e.preventDefault(); } else if (k === 'arrowright' || k === 'l'){ seek(skipTo(1)); flash(1); return e.preventDefault(); }
     else if (k === 'c') caps = !caps; else return;
     e.preventDefault(); showUI();
   }, true);
   // the buttons
-  el.querySelectorAll('.sk').forEach(b => b.addEventListener('click', () => { seek(now() + skip()*Math.sign(b.dataset.d)); showUI(); }));
+  el.querySelectorAll('.sk').forEach(b => b.addEventListener('click', () => { seek(skipTo(Math.sign(b.dataset.d))); showUI(); }));
   $('.pp').addEventListener('click', () => { if (ended){ seek(ART_A); paused = false; } else paused = !paused; showUI(); });
   $('.cc').addEventListener('click', () => { caps = !caps; showUI(); });
   const openSheet = (title, items) => { sheet.classList.remove('sp'); sheet.innerHTML = `<h3>${title}</h3>` + items.map((it, k) => `<button data-k="${k}" class="${it.sel ? 'sel' : ''}">${it.label}<span>${it.note || ''}</span></button>`).join('');
     sheet.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { items[b.dataset.k].go(); sheet.classList.remove('open'); showUI(); })); sheet.classList.add('open'); showUI(true); };
   // playback speed: the value, a slider with - and +, and a row of presets (laid out as on YouTube)
   const SP_LO = 0.25, SP_HI = 10000, spFmt = r => r < 10 ? String(Math.round(r*100)/100) : String(Math.round(r)), spF = r => Math.log(r/SP_LO)/Math.log(SP_HI/SP_LO), spR = f => { const r = SP_LO*Math.pow(SP_HI/SP_LO, Math.min(1, Math.max(0, f))); return r < 2 ? Math.round(r*20)/20 : r < 10 ? Math.round(r*2)/2 : +r.toPrecision(2); };
-  const spShow = () => { if (!sheet.classList.contains('sp')) return; const e = eff(); sheet.querySelector('.val').textContent = (auto ? 'Auto \u00b7 ' : '') + (e < 10 ? e.toFixed(2) : Math.round(e)) + 'x'; const f = 100*spF(e) + '%'; sheet.querySelector('.sl i').style.width = f; sheet.querySelector('.sl u').style.left = f;
+  const spShow = () => { if (!sheet.classList.contains('sp')) return; const e = eff(); sheet.querySelector('.val').textContent = (auto ? 'Auto \u00b7 ' : '') + (e < 10 ? e.toFixed(2) : Math.round(e)) + 'x'; const f = Math.min(100, 100*spF(e)) + '%'; sheet.querySelector('.sl i').style.width = f; sheet.querySelector('.sl u').style.left = f;
     sheet.querySelectorAll('.pre button').forEach(b => b.classList.toggle('sel', b.dataset.r === 'auto' ? auto : !auto && +b.dataset.r === rate)); };
   const spSet = r => { if (r === 'auto') auto = true; else { auto = false; rate = Math.min(SP_HI, Math.max(SP_LO, r)); } spShow(); };
   $('.spd').addEventListener('click', () => {
@@ -2353,7 +2387,7 @@ const artPlayer = ART ? (() => {
       if (fromDraw) started = true;                           // (the clock starts with the first picture, not while loading)
       const w = performance.now(), d = started ? Math.min(0.5, (w - lastW)/1000) : 0; lastW = w;
       const r = paused || ended ? 0 : (held ? 2 : 1)*eff(), ci = chAt(cur), nx = ART_CH[ci + 1];
-      let to = cur + r*d*1000; if (nx && to > nx.a && nx.rate < ART_CH[ci].rate && auto) to = nx.a;   // (a fast chapter does not overrun into a slow one)
+      const to = auto ? msOfV(Vof(cur) + (r ? d*(held ? 2 : 1) : 0)) : cur + r*d*1000;   // (on Auto the minute's own clock is stepped, so no slow moment is jumped over)
       cur = Math.min(ART_B, Math.max(ART_A, to)); timeOffset = cur - Date.now();
       const ms = cur; if (ms >= ART_B && !ended){ ended = true; showUI(true); }
       const f = fOf(ms), c = ART_CH[chAt(ms)];
@@ -2365,7 +2399,7 @@ const artPlayer = ART ? (() => {
       set('ch', c.name, v => { $('.chb').textContent = v + ' ›'; });
       set('pp', ended ? 2 : paused ? 1 : 0, v => { $('.pp').innerHTML = v === 2 ? '<svg width="30" height="30" viewBox="0 0 24 24"><path fill="#fff" d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg>' : v ? PLAY : PAUSE; });
       set('spd', spFmt((held ? 2 : 1)*eff()) + 'x', v => { $('.spd').textContent = v; }); set('auto', auto + '|' + eff(), () => spShow()); set('cc', caps, v => $('.cc').classList.toggle('on', v));
-      const cap = caps && CAP.find(q => ms >= q[0] && ms < q[1]); set('cap', cap ? cap[2] : '', v => { $('.cap').textContent = v; });
+      const cap = caps && (auto ? CAPA.filter(q => ms >= q[0] && ms < q[1]).pop() : CAP.find(q => ms >= q[0] && ms < q[1])); set('cap', cap ? cap[2] : '', v => { $('.cap').textContent = v; });
       busy = !!r && (r !== 1 || (ART.turn > 0 && ART.turn < 1));
     } };
 })() : null;
