@@ -1028,7 +1028,9 @@ void main(){
       float me = max(dot(nrel, normalize(-uMoon)), 0.0);
       Ls += mcol*vec3(0.93, 1.01, 1.12)*(A/PI*uEearth*(2.0*me/(me + mv))*moonPhase(dot(normalize(-uMoon), -rd)));   // earthshine (the Earth's light is bluer than the Sun's)
       Lmoon = Ls; LwM = uEsun*max(dot(nm, uSun), 0.0)*fph*lvis/PI;   // (what the eye takes for white here follows the same law)
-      if (hit) moonFront = true; else { Lbg = Ls; Lsun = vec3(0.0); }
+      // (the Moon hides the Earth's air as well as its ground: where it is nearer than the Earth, nothing of the
+      // Earth - not the thin lit line of air round its edge - is added in front of it)
+      if (hit) moonFront = true; else { Lbg = Ls; Lsun = vec3(0.0); if (tm < -dot(ro, rd)) moonFront = true; }
       }
     }
   }
