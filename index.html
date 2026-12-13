@@ -1569,7 +1569,7 @@ function weather(ms){
 const coarse = matchMedia('(pointer:coarse)').matches;
 let CSS_PIX = coarse ? 1/(153*11.8) : 1/(96*24); const CSS_PIX0 = CSS_PIX;
 const KM = 1/6378.137, MIN_ALT = 13*KM, MAX_ALT = 120;
-let logLa = Math.log10(500), targetLogLa = logLa, freezeLa = false, blackTarget = 0, black = 0, bleach = logLa;
+let logLa = Math.log10(500), targetLogLa = logLa, freezeLa = false, blackTarget = 0, black = 0, bleach = logLa, sunLoad = -9;
 // Schaefer (1990) threshold illuminance for a point source against background luminance B (cd/m²)
 function eyeThreshold(B){
   const nL = B/3.183e-6;
@@ -3135,7 +3135,14 @@ function lumDigest(){
     La = Math.max(La, Math.min(0.6*Lz(rho*S.sunRad), kE*S.Eearth*0.12/Math.PI));
     ART.black = 0.8*Lz(4.5*rM);                             // (the faint glow a Moon's width out is the eye's black: it fades into the dark)
   }
-  targetLogLa = Math.log10(Math.min(3e6, Math.max(1e-5, La)));   // cones adapt (bleach) up to ~1e6-1e7 cd/m²
+  // The eye does not adapt to the Sun. Its working level tops out near that of sunlit snow or cloud (a few times 1e4
+  // cd/m²); anything far brighter - the Sun's disc, at over a billion - is simply blinding: it stays a white glare with
+  // a bright veil round it (light scattered inside the eye), while the sky and ground beside it stay in sight, a
+  // little dulled. So the level set here stops at 4e4, and the Sun's load is kept apart (sunLoad): it bleaches the
+  // eye, which is slower to recover afterwards, but does not turn the day black the way a camera stopped down for
+  // the Sun would.
+  sunLoad = Math.log10(Math.min(1e6, Math.max(1e-5, La)));
+  targetLogLa = Math.log10(Math.min(4e4, Math.max(1e-5, La)));
   // Contrast constancy: the eye discounts an even veil (the air's blue haze over the whole disc), much as
   // calibrated imagery sets the darkest real surface as black. Black point = 55% of the 5th-percentile
   // surface luminance, capped so a uniform cloud deck isn't over-stretched.
@@ -3186,7 +3193,7 @@ function draw(s, now, still){
       const sunBleached = bleach > 4.5;                       // above ~3e4 cd/m²: Sun-level bleaching
       logLa += (Math.max(targetLogLa, bleach - (sunBleached ? 1.5 : 3.0)) - logLa)*(1 - Math.exp(-dt/0.7));
     }
-    bleach = Math.max(logLa, bleach - dt/(bleach > 4.5 ? 20 : 4));
+    bleach = Math.max(logLa, sunLoad > 4.7 ? sunLoad : -9, bleach - dt/(bleach > 4.5 ? 20 : 4));
   }
   black += (blackTarget - black)*(1 - Math.exp(-dt/0.5));
 
