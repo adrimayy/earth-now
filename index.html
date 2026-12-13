@@ -2085,7 +2085,7 @@ const ART_REBUILT = (() => {
   const L0 = Date.parse('2026-04-01T22:35:12Z'), L1 = L0 + 498e3, B0 = Date.parse('2026-04-02T00:24:00Z'), B1 = Date.parse('2026-04-02T00:44:00Z');
   const pad = geo(28.6272, -80.6208), wB = toW(posB(L1), L1), gB = norm(wB), hB = altW(wB);
   const posPre = ms => {
-    if (ms <= L1){ const x = Math.max(0, (ms - L0)/(L1 - L0)), u = slerp(pad, gB, Math.pow(x, 3.2));   // (hardly any way downrange in the first minute, as with the real rocket) return toI(sc(u, surf(u) + 0.09 + (hB - 0.09)*Math.pow(x, 1.8)), ms); }
+    if (ms <= L1){ const x = Math.max(0, (ms - L0)/(L1 - L0)), u = slerp(pad, gB, Math.pow(x, 3.2)); return toI(sc(u, surf(u) + 0.09 + (hB - 0.09)*Math.pow(x, 1.8)), ms); }
     const w = sm((ms - B0)/(B1 - B0)); return w <= 0 ? posB(ms) : w >= 1 ? posC(ms) : add(sc(posB(ms), 1 - w), sc(posC(ms), w)); };
   // --- after: the fall forwards to the air, then slowed to the sea
   const D = []; r = last.slice(1, 4); v = last.slice(4, 7); t = last[0]; D.push(r); let ei = null;
