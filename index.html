@@ -2462,34 +2462,36 @@ const artPlayer = ART ? (() => {
   // pointing the true way to it, placed where that line leaves the screen. A click turns the view to face it. They
   // are kept out of the way: shown only with the controls or while the view is being dragged, never on a body in view.
   const dp = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];     // (`dot` here is the bar's dot)
-  const mini = {};
-  for (const [k, src] of [['earth', 'tex/day2k.jpg'], ['moon', 'tex/moon1k.jpg']]){ const im = new Image();
-    im.onload = () => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 256, 128); mini[k] = x.getImageData(0, 0, 256, 128).data; };
-    im.src = src; }
   const OSI = ['earth', 'moon'].map(b => { const d = document.createElement('div'); d.className = 'osi'; d.setAttribute('role', 'button'); d.setAttribute('aria-label', 'Turn to the ' + (b === 'earth' ? 'Earth' : 'Moon'));
-    d.innerHTML = '<svg width="48" height="48" viewBox="0 0 48 48"><path class="osit" d="M24 1l6 9H18z" fill="#fff"/><circle cx="24" cy="24" r="15" fill="rgba(255,255,255,.16)"/></svg><canvas width="52" height="52"></canvas>';
+    d.innerHTML = '<svg width="48" height="48" viewBox="0 0 48 48"><path class="osit" d="M24 1l6 9H18z" fill="#fff"/><circle cx="24" cy="24" r="15" fill="rgba(255,255,255,.16)"/></svg><canvas width="64" height="64"></canvas>';
     el.appendChild(d); d.addEventListener('click', e => { e.stopPropagation(); ART.yaw = ART.pit = 0; ART.face = b; touch(); showUI(); });
     return { b, d, cv: d.querySelector('canvas'), tip: d.querySelector('.osit'), t: 0 }; });
-  const osiDraw = (o, f, vr, vu) => { const tex = mini[o.b]; if (!tex) return false;
-    const N = 52, x2 = o.cv.getContext('2d'), img = x2.createImageData(N, N), D = img.data, cl = o.b === 'earth' ? smallMaps.tCloud : null;
-    const up = norm(sub(vu, sc(f, dp(vu, f)))), rt = norm(sub(vr, sc(f, dp(vr, f)))), sun = S.sun;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++){ const x = (i + 0.5)/N*2 - 1, y = 1 - (j + 0.5)/N*2, r2 = x*x + y*y; if (r2 > 1) continue;
-      const z = Math.sqrt(1 - r2), n = [rt[0]*x + up[0]*y - f[0]*z, rt[1]*x + up[1]*y - f[1]*z, rt[2]*x + up[2]*y - f[2]*z], m = o.b === 'moon' ? moonMi(n) : n;
-      const u = Math.atan2(m[0], m[2])/(2*Math.PI) + 0.5, v = 0.5 - Math.asin(Math.max(-1, Math.min(1, m[1])))/Math.PI, k = (Math.min(127, Math.floor(v*128))*256 + Math.min(255, Math.floor(u*256)))*4;
-      let r = tex[k], g = tex[k + 1], bl = tex[k + 2];
-      if (cl){ const c = cl[(Math.min(179, Math.floor(v*180))*360 + Math.min(359, Math.floor(u*360)))*4]/255*0.9; r += (255 - r)*c; g += (255 - g)*c; bl += (255 - bl)*c; }
-      const lit = Math.sqrt(Math.max(0, Math.min(1, (dp(n, sun) + 0.02)/0.16))), q = (j*N + i)*4;   // (bright right up to the edge of night, as the eye - set by the sunlit part - sees the body itself in the picture)
-      D[q] = r*lit; D[q + 1] = g*lit; D[q + 2] = bl*lit; D[q + 3] = 255*Math.max(0, Math.min(1, (1 - Math.sqrt(r2))*N/2)); }
+  // The miniature is drawn by the app's own renderer - the same light, air, clouds and eye as the big picture, aimed at
+  // the body and just wide enough to hold it - so it is that body as it would look in view, not a tidy stand-in.
+  const MN = 64; let miniFB = null, miniPx = null;
+  const osiDraw = (o, f, vr, vu) => {
+    if (!S.glare) return false;                             // (a new moment's light is not worked out yet: next time)
+    if (!miniFB){ const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, MN, MN, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      miniFB = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, miniFB); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); miniPx = new Uint8Array(MN*MN*4); }
+    const up = norm(sub(vu, sc(f, dp(vu, f)))), vb = sc(f, -1), v2 = { cam: pose.cam, vr: cross(up, vb), vu: up, vb };
+    const ang = o.b === 'earth' ? Math.asin(Math.min(1, 1.012/len(pose.cam))) : Math.asin(Math.min(1, RMOON_J/len(sub(S.moon, pose.cam))));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, miniFB); gl.viewport(0, 0, MN, MN);
+    uniforms(v2, MN, MN, 2*ang*1.04/MN, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, 0, MN, MN, gl.RGBA, gl.UNSIGNED_BYTE, miniPx); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const x2 = o.cv.getContext('2d'), img = x2.createImageData(MN, MN), D = img.data;
+    for (let j = 0; j < MN; j++) for (let i = 0; i < MN; i++){ const x = (i + 0.5)/MN*2 - 1, y = (j + 0.5)/MN*2 - 1, q = (j*MN + i)*4, k = ((MN - 1 - j)*MN + i)*4;
+      D[q] = miniPx[k]; D[q + 1] = miniPx[k + 1]; D[q + 2] = miniPx[k + 2]; D[q + 3] = 255*Math.max(0, Math.min(1, (1 - Math.hypot(x, y))*MN/2)); }
     x2.putImageData(img, 0, 0); return true; };
   const osiSync = () => { const p = pose; if (!p || !S) return; const W = innerWidth, H = innerHeight, shown = !el.classList.contains('off') || el.classList.contains('look'), nowT = performance.now();
     for (const o of OSI){ const d = norm(o.b === 'earth' ? sc(p.cam, -1) : sub(S.moon, p.cam)), x = dp(d, p.vr), y = dp(d, p.vu), z = -dp(d, p.vb);
       const inView = z > 0 && Math.abs(x/z/CSS_PIX) < W/2 && Math.abs(y/z/CSS_PIX) < H/2;
-      o.d.classList.toggle('on', !inView && !!mini[o.b]); if (inView) continue;
+      o.d.classList.toggle('on', !inView); if (inView) continue;
       const l = Math.hypot(x, y) || 1, dx = x/l, dy = -y/l;
       const kx = Math.abs(dx) > 1e-6 ? (W/2 - 34)/Math.abs(dx) : 1e9, ky = dy > 1e-6 ? (H/2 - 84)/dy : dy < -1e-6 ? (H/2 - 70)/-dy : 1e9, k = Math.min(kx, ky);
       o.d.style.transform = `translate(${Math.round(W/2 + dx*k - 24)}px,${Math.round(H/2 + dy*k - 24)}px)`;
       o.tip.setAttribute('transform', `rotate(${(Math.atan2(dx, -dy)*180/Math.PI).toFixed(1)} 24 24)`);
-      if (shown && nowT - o.t > 400 && osiDraw(o, d, p.vr, p.vu)) o.t = nowT; } };
+      if (shown && nowT - o.t > 900 && osiDraw(o, d, p.vr, p.vu)) o.t = nowT; } };
   showUI();
   setInterval(() => artPlayer && artPlayer.sync(), 100);    // (kept going between redraws, which come only every couple of seconds while still)
   return {
