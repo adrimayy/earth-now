@@ -2145,7 +2145,7 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
 #ap .sk{display:none;width:48px;height:48px;border-radius:50%;background:rgba(0,0,0,.35);font-size:12px;flex-direction:column;line-height:1}
 #ap .sk b{font-size:20px;font-weight:400;margin-bottom:-2px}
 #ap .pp{width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.45)}
-#ap .flash{position:absolute;top:50%;transform:translateY(-50%);font-size:26px;font-weight:500;opacity:0;transition:opacity .25s;pointer-events:none;text-shadow:0 1px 4px #000}#ap .flash.l{left:14%}#ap .flash.r{right:14%}#ap .flash.show{opacity:1}
+#ap .flash{position:absolute;top:50%;transform:translateY(-50%);font-size:26px;font-weight:500;opacity:0;transition:opacity .25s;pointer-events:none;text-shadow:0 1px 4px #000}#ap .flash.l{left:14%}#ap .flash.r{right:14%}#ap .flash.show{opacity:1}#ap .flash.cut{transition:none}#ap .flash.pulse{animation:apPulse .22s ease-out}@keyframes apPulse{0%{transform:translateY(-50%) scale(1)}35%{transform:translateY(-50%) scale(.86)}70%{transform:translateY(-50%) scale(1.14)}100%{transform:translateY(-50%) scale(1)}}#ap .rip b,#ap .rip span{display:none}
 @media (hover:hover) and (pointer:fine){#ap .ui{background:linear-gradient(transparent 70%,rgba(0,0,0,.55))}
 #ap .mid{z-index:2;top:auto;transform:none;left:12px;right:auto;bottom:calc(36px + env(safe-area-inset-bottom))}#ap .pp{width:36px;height:36px;background:none}#ap .pp svg{width:26px;height:26px}#ap .info{padding-left:46px}#ap .rip{background:none}#ap .rip b,#ap .rip span{display:none}}
 #ap .bot{position:absolute;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom))}
@@ -2188,12 +2188,22 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
   const hideUI = () => { clearTimeout(hideT); el.classList.add('off'); };
   // taps, double taps and the long press, on the picture itself
   let tapT = 0, tapH = 0, tapN = 0, tapSide = 0, pressT = 0, down = null, ripT = 0;
-  let flT = 0; const flash = side => { const f = $(side < 0 ? '.flash.l' : '.flash.r'); f.textContent = side < 0 ? '‹  − 15' : '+ 15  ›'; f.classList.add('show'); clearTimeout(flT); flT = setTimeout(() => el.querySelectorAll('.flash').forEach(x => x.classList.remove('show')), 600); };
-  const ripple = (side, n) => { if (matchMedia('(hover:hover) and (pointer:fine)').matches) flash(side); const r = $(side < 0 ? '.rip.l' : '.rip.r'); r.querySelector('span').textContent = (15*n) + ' seconds'; r.classList.add('show'); clearTimeout(ripT); ripT = setTimeout(() => el.querySelectorAll('.rip').forEach(x => x.classList.remove('show')), 650); };
+  // the skip amount: adds up while you keep skipping the same way, pulses on each press, and gives way at once to the other direction
+  let flT = 0, flSide = 0, flSum = 0;
+  const flash = side => {
+    const f = $(side < 0 ? '.flash.l' : '.flash.r'), o = $(side < 0 ? '.flash.r' : '.flash.l');
+    if (side !== flSide || !f.classList.contains('show')) flSum = 0;
+    flSide = side; flSum += 15;
+    o.classList.add('cut'); o.classList.remove('show'); f.classList.remove('cut');
+    f.textContent = side < 0 ? '‹  − ' + flSum : '+ ' + flSum + '  ›';
+    f.classList.add('show'); f.classList.remove('pulse'); void f.offsetWidth; f.classList.add('pulse');
+    clearTimeout(flT); flT = setTimeout(() => { f.classList.remove('show'); }, 700);
+  };
+  const ripple = (side, n) => { flash(side); const r = $(side < 0 ? '.rip.l' : '.rip.r'); $(side < 0 ? '.rip.r' : '.rip.l').classList.remove('show'); r.classList.add('show'); clearTimeout(ripT); ripT = setTimeout(() => el.querySelectorAll('.rip').forEach(x => x.classList.remove('show')), 650); };
   el.addEventListener('pointerdown', e => {
     e.stopPropagation(); if (e.target.closest('button, .bar, .sheet')) return;
     if (sheet.classList.contains('open')){ sheet.classList.remove('open'); return; }
-    down = { x: e.clientX, t: performance.now() };
+    down = { x: e.clientX, y: e.clientY, t: performance.now() };
     pressT = setTimeout(() => { held = true; $('.fast').classList.add('show'); hideUI(); }, 450);
   });
   // drag on the picture: look around (double-tap the middle to look back at the Moon)
@@ -2218,6 +2228,10 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
     if (held){ held = false; $('.fast').classList.remove('show'); down = null; return; }
     if (!down) return; const x = down.x; down = null;
     const side = x < innerWidth*0.35 ? -1 : x > innerWidth*0.65 ? 1 : 0, t = performance.now();
+    if (e.pointerType === 'mouse'){                           // with a mouse, a click on the picture pauses or plays (a double click in the middle also looks back at the Moon)
+      if (t - tapT < 320 && (ART.yaw || ART.pit)){ ART.yaw = ART.pit = 0; touch(); }
+      tapT = t; if (ended){ seek(ART_A); paused = false; } else paused = !paused; showUI(); return;
+    }
     if (!side && tapSide === 0 && tapN >= 1 && t - tapT < 320 && (ART.yaw || ART.pit)){ ART.yaw = ART.pit = 0; tapN = 0; clearTimeout(tapH); touch(); return; }
     if (side && side === tapSide && t - tapT < 320){ tapN++; clearTimeout(tapH); seek(now() + 15e3*side); ripple(side, tapN); tapT = t; return; }
     tapSide = side; tapN = 1; tapT = t;
