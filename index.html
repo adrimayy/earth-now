@@ -979,6 +979,8 @@ void main(){
       vec3 q = ro + rd*tm, nm = normalize(q - uMoon);
       vec2 muv2 = moonUV(nm);
       vec3 mtex = textureLod(tMoon, muv2, mlod).rgb;
+      // (the app's smaller Moon pictures are grey, held in one channel: read as colour they came out pure red)
+      if (mtex.g + mtex.b <= 0.0) mtex = vec3(mtex.r);
       // The Moon's sharper pictures, where they are sharper than the app's own: how each spot is lighter or darker than
       // the pictures' own average over the app's map pixel (about 2.7 km) is applied to the app's Moon there - so
       // craters and ridges down to some 100 m appear, and the colour and overall brightness stay the app's.
