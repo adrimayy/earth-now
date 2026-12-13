@@ -1,0 +1,73 @@
+# One-off: builds the cloud maps for the Artemis II flight (2 to 10 April 2026) from NOAA's archives, with the same
+# script as the hourly job, and puts them on "artemis-clouds-data-*" branches to be looked over and added to the app.
+# Runs only when this branch is pushed; it is not on the main branch and has no schedule.
+name: artemis-clouds
+on:
+  push:
+    branches: [artemis-clouds-build]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            small: "2026-04-04T00 2026-04-05T00 2026-04-06T00 2026-04-07T00 2026-04-08T00 2026-04-09T00 2026-04-10T00"
+            full: "2026-04-03T00"
+          - part: b
+            small: "2026-04-03T06 2026-04-04T06 2026-04-05T06 2026-04-06T06 2026-04-07T06 2026-04-08T06 2026-04-09T06 2026-04-10T06"
+            full: ""
+          - part: c
+            small: "2026-04-03T12 2026-04-04T12 2026-04-05T12 2026-04-06T12 2026-04-07T12 2026-04-08T12 2026-04-09T12 2026-04-10T12"
+            full: ""
+          - part: d
+            small: "2026-04-03T18 2026-04-04T18 2026-04-05T18 2026-04-06T18 2026-04-07T18 2026-04-08T18 2026-04-09T18"
+            full: "2026-04-10T18"
+          - part: e
+            small: ""
+            full: "2026-04-02T03 2026-04-02T09 2026-04-02T15 2026-04-02T21"
+          - part: f
+            small: ""
+            full: "2026-04-10T15 2026-04-10T21 2026-04-10T23"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy scipy pillow netCDF4 pygrib
+      - name: Build
+        run: |
+          mkdir -p data
+          for t in ${{ matrix.small }} ${{ matrix.full }}; do
+            echo "== $t"
+            python tools/clouds.py --at "$t" --out "out/$t" --cache cache 2>&1 | tee "data/log-$t.txt" || true
+          done
+          python - <<'PY'
+          import glob, os, shutil
+          from PIL import Image
+          small = "${{ matrix.small }}".split()
+          for d in sorted(glob.glob('out/*')):
+              t = os.path.basename(d)
+              for f in glob.glob(d + '/clouds-*.jpg') + glob.glob(d + '/tops-*.jpg'):
+                  name = os.path.basename(f)
+                  if t in small:
+                      Image.open(f).resize((1024, 512), Image.LANCZOS).save('data/' + name, quality=80, optimize=True)
+                  else:
+                      shutil.copy(f, 'data/' + name)
+              if os.path.exists(d + '/clouds.json'):
+                  shutil.copy(d + '/clouds.json', 'data/info-%s.json' % t)
+          PY
+          ls -la data
+      - name: Publish
+        run: |
+          cd data
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Artemis II cloud maps, part ${{ matrix.part }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data:artemis-clouds-data-${{ matrix.part }}
