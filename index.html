@@ -2483,19 +2483,37 @@ const artPlayer = ART ? (() => {
     for (let j = 0; j < MN; j++) for (let i = 0; i < MN; i++){ const x = (i + 0.5)/MN*2 - 1, y = (j + 0.5)/MN*2 - 1, q = (j*MN + i)*4, k = ((MN - 1 - j)*MN + i)*4;
       D[q] = miniPx[k]; D[q + 1] = miniPx[k + 1]; D[q + 2] = miniPx[k + 2]; D[q + 3] = 255*Math.max(0, Math.min(1, (1 - Math.hypot(x, y))*MN/2)); }
     x2.putImageData(img, 0, 0); return true; };
-  const osiSync = () => { const p = pose; if (!p || !S) return; const W = innerWidth, H = innerHeight, shown = !el.classList.contains('off') || el.classList.contains('look'), nowT = performance.now();
-    for (const o of OSI){ const d = norm(o.b === 'earth' ? sc(p.cam, -1) : sub(S.moon, p.cam)), x = dp(d, p.vr), y = dp(d, p.vu), z = -dp(d, p.vb);
-      const inView = z > 0 && Math.abs(x/z/CSS_PIX) < W/2 && Math.abs(y/z/CSS_PIX) < H/2;
-      o.d.classList.toggle('on', !inView); if (inView) continue;
-      const l = Math.hypot(x, y) || 1, dx = x/l, dy = -y/l;
-      const kx = Math.abs(dx) > 1e-6 ? (W/2 - 34)/Math.abs(dx) : 1e9, ky = dy > 1e-6 ? (H/2 - 84)/dy : dy < -1e-6 ? (H/2 - 70)/-dy : 1e9, k = Math.min(kx, ky);
-      o.d.style.transform = `translate(${Math.round(W/2 + dx*k - 24)}px,${Math.round(H/2 + dy*k - 24)}px)`;
-      o.tip.setAttribute('transform', `rotate(${(Math.atan2(dx, -dy)*180/Math.PI).toFixed(1)} 24 24)`);
-      if (shown && nowT - o.t > 900 && osiDraw(o, d, p.vr, p.vu)) o.t = nowT; } };
+  // Where each marker sits. It rides a rounded track just inside the screen's edge (so it never jumps across a corner),
+  // at the true bearing of its body, and glides to a new bearing over about a fifth of a second rather than jumping
+  // with every new moment - played fast, the bearing changes at each one. With the body nearly straight behind, a hair's
+  // change in direction swings the bearing right round, so there it moves only for a real change. No marker is shown
+  // while one body hides the other (the Moon behind the Earth, or the Earth behind the Moon).
+  const wrap = a => ((a + 540) % 360) - 180;
+  let osiRaf = 0, osiLast = 0;
+  const osiShown = () => !el.classList.contains('off') || el.classList.contains('look');
+  const osiAnim = t => { osiRaf = 0; const dt = Math.min(100, osiLast ? t - osiLast : 16); osiLast = t; const W = innerWidth, H = innerHeight; let any = false;
+    for (const o of OSI){ if (!o.on) continue; any = true;
+      o.th += wrap(o.tg - o.th)*(1 - Math.exp(-dt/180));
+      const r = o.th*Math.PI/180, dx = Math.sin(r), dy = -Math.cos(r), a = W/2 - 34, b = dy > 0 ? H/2 - 84 : H/2 - 70, k = Math.pow(Math.pow(Math.abs(dx)/a, 4) + Math.pow(Math.abs(dy)/b, 4), -0.25);
+      o.d.style.transform = `translate(${(W/2 + dx*k - 24).toFixed(1)}px,${(H/2 + dy*k - 24).toFixed(1)}px)`;
+      o.tip.setAttribute('transform', `rotate(${o.th.toFixed(1)} 24 24)`); }
+    if (any && osiShown()) osiRaf = requestAnimationFrame(osiAnim); else osiLast = 0; };
+  const osiSync = () => { const p = pose; if (!p || !S) return; const W = innerWidth, H = innerHeight, shown = osiShown(), nowT = performance.now();
+    const dE = sc(p.cam, -1), dM = sub(S.moon, p.cam), rE = Math.asin(Math.min(1, 1/len(dE))), rM = Math.asin(Math.min(1, RMOON_J/len(dM)));
+    const sep = Math.acos(Math.max(-1, Math.min(1, dp(norm(dE), norm(dM))))), hid = sep < Math.abs(rE - rM);   // one wholly behind the other
+    for (const o of OSI){ const d = norm(o.b === 'earth' ? dE : dM), x = dp(d, p.vr), y = dp(d, p.vu), z = -dp(d, p.vb);
+      const inView = z > 0 && Math.abs(x/z/CSS_PIX) < W/2 && Math.abs(y/z/CSS_PIX) < H/2, on = !inView && !hid;
+      o.d.classList.toggle('on', on);
+      if (!on){ o.on = false; continue; }
+      const tg = Math.atan2(x, y)*180/Math.PI, sd = Math.hypot(x, y);
+      if (!o.on){ o.on = true; o.tg = o.th = tg; }
+      else if (z >= 0 || Math.abs(wrap(tg - o.tg)) > Math.min(40, 4/Math.max(sd, 0.1))) o.tg = tg;
+      if (shown && nowT - o.t > 900 && osiDraw(o, d, p.vr, p.vu)) o.t = nowT; }
+    if (!osiRaf && shown && OSI.some(o => o.on)) osiRaf = requestAnimationFrame(osiAnim); };
   showUI();
   setInterval(() => artPlayer && artPlayer.sync(), 100);    // (kept going between redraws, which come only every couple of seconds while still)
   return {
-    get busy(){ return busy; }, get eyeRate(){ return paused || ended ? 1 : Math.max(1, (held ? 2 : 1)*eff()); }, seek,
+    marks(){ osiSync(); }, get busy(){ return busy; }, get eyeRate(){ return paused || ended ? 1 : Math.max(1, (held ? 2 : 1)*eff()); }, seek,
     sync(fromDraw){                                           // the clock, then what is shown
       if (fromDraw) started = true;                           // (the clock starts with the first picture, not while loading)
       const w = performance.now(), d = started ? Math.min(0.5, (w - lastW)/1000) : 0; lastW = w;
@@ -2514,7 +2532,7 @@ const artPlayer = ART ? (() => {
       set('spd', spFmt((held ? 2 : 1)*eff()) + 'x', v => { $('.spd').textContent = v; }); set('auto', auto + '|' + eff(), () => spShow()); set('cc', caps, v => $('.cc').classList.toggle('on', v));
       const cap = caps && (auto ? CAPA.filter(q => ms >= q[0] && ms < q[1]).pop() : CAP.find(q => ms >= q[0] && ms < q[1])); set('cap', cap ? cap[2] : '', v => { $('.cap').textContent = v; });
       busy = !!r && (r !== 1 || (ART.turn > 0 && ART.turn < 1));
-      osiSync();
+      if (!fromDraw) osiSync();                               // (inside a draw the Sun and Moon are already the new moment's but the eye's place is still the last one's: the markers are set after it, below)
     } };
 })() : null;
 function goEclipse(){
@@ -3122,6 +3140,7 @@ function draw(s, now, still){
     artPlayer && artPlayer.sync(true);
     artClouds();
     pose = artPose();
+    artPlayer && artPlayer.marks();
   }
   const v = view();
   DETAIL.update(v);
