@@ -91,11 +91,25 @@ def view(lat, lon, t, m):
 
 
 # ---------------------------------------------------------------- fetching
+CACHE = None                                # a folder to keep fetched files in (--cache): many past hours share their history
+
+
 def http(url, headers=None, tries=3):
+    path = None
+    if CACHE and 'list-type' not in url:
+        import hashlib
+        path = os.path.join(CACHE, hashlib.sha1((url + repr(sorted((headers or {}).items()))).encode()).hexdigest())
+        if os.path.exists(path):
+            with open(path, 'rb') as f:
+                return f.read()
     for k in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=120) as r:
-                return r.read()
+                b = r.read()
+            if path:
+                with open(path, 'wb') as f:
+                    f.write(b)
+            return b
         except Exception as e:
             if k == tries - 1 or getattr(e, 'code', 0) in (403, 404):
                 raise
@@ -127,7 +141,7 @@ def mosaic(product, t, want_grid=False):
         return None
 
 
-def gfs(valid):
+def gfs(valid, now=None):
     """GFS fields for the hour `valid` on its 0.25-degree grid (rows 90 N to 90 S, columns 0 to 359.75 E), or None."""
     try:
         import pygrib
@@ -135,7 +149,7 @@ def gfs(valid):
         log('  no pygrib', e)
         return None
     want = {'cw': ':CWAT:entire atmosphere', 'tc': ':TCDC:entire atmosphere:%d hour fcst', 'lc': ':LCDC:low cloud layer:%d hour fcst', 'snod': ':SNOD:surface:', 'ice': ':ICEC:surface:', 'ts': ':TMP:surface:'}
-    now = dt.datetime.now(UTC)
+    now = now or dt.datetime.now(UTC)                                       # (for a past hour: the forecasts made up to then)
     for k in range(0, 10):
         c = now - dt.timedelta(hours=6*k)
         c = c.replace(hour=c.hour//6*6, minute=0, second=0, microsecond=0)
@@ -486,11 +500,19 @@ def main():
     ap.add_argument('--out', default='site')
     ap.add_argument('--tex', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tex'))
     ap.add_argument('--previous', default=None, help='the last published clouds.jpg, used beyond the satellites if the model is missing')
+    ap.add_argument('--at', default=None, help='a past hour, as 2026-04-06T22: build that hour from the archives instead of the latest one')
+    ap.add_argument('--cache', default=None, help='a folder to keep fetched files in between runs')
     ap.add_argument('--unless', default=None, help='the last published clouds.json: if it already shows the latest hour, write nothing')
     args = ap.parse_args()
+    global CACHE
+    if args.cache:
+        os.makedirs(args.cache, exist_ok=True)
+        CACHE = args.cache
     t = dt.datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    if args.at:
+        t = dt.datetime.strptime(args.at, '%Y-%m-%dT%H').replace(tzinfo=UTC)
     got = None
-    for _ in range(8):                                                      # each hour appears about 35 minutes after it starts
+    for _ in range(1 if args.at else 8):                                                      # each hour appears about 35 minutes after it starts
         got = mosaic('LW', t, want_grid=True)
         if got is not None:
             break
@@ -512,7 +534,7 @@ def main():
             log('that hour is already published: nothing written')
             return 0
     vis = mosaic('VIS', t)
-    for _ in range(4):                                                      # the visible picture is posted a few minutes after the infrared one
+    for _ in range(0 if args.at else 4):                                    # the visible picture is posted a few minutes after the infrared one
         if vis is not None:
             break
         time.sleep(60)
@@ -542,7 +564,7 @@ def main():
     vis_clear = ndimage.maximum_filter(vis_clear, size=3)
     water, red = statics(args.tex)
     wg, rg = on_grid(water, lat, lon), on_grid(red, lat, lon)
-    model_raw = gfs(t)
+    model_raw = gfs(t, t if args.at else None)
     model = {k: on_grid(model_raw[k], lat, lon, lon0=0.0) for k in ('snod', 'ice', 'lc', 'ts')} if model_raw else None
     R, trust, more = convert(when, lat, lon, lw, vis, sw, lw_clear, vis_clear, wg, rg, model)
     R = deseam(R, lat, lon)

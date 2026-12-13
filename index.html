@@ -2178,7 +2178,7 @@ const artPlayer = ART ? (() => {
     hi(D('02T11:00:00'), 'A day in high orbit round the Earth.'),
     hi(D('02T18:30:00'), 'The Earth from 70,000 km.'),
     hi(D('02T23:40:00'), 'The burn for the Moon, then through the Earth\u2019s shadow.'),
-    hi(D('03T08:00:00'), 'Three days\u2019 coast. (The clouds are today\u2019s, not April\u2019s.)'),
+    hi(D('03T08:00:00'), 'Three days\u2019 coast to the Moon.'),
     hi(D('03T23:30:00'), 'A crescent Earth behind.'),
     hi(D('06T17:00:00'), 'The Moon swells ahead.'),
     hi(D('06T21:30:00'), 'Round the far side.'),
@@ -2193,7 +2193,7 @@ const artPlayer = ART ? (() => {
   const CAP = [                                               // what is happening, at the moment it happens...
     [ART_B - 420e3, ART_B + 1, 'Tracking ends here. Orion met the air at 23:53 UTC and splashed down in the Pacific at 00:07 UTC on 11 April.'],
     ev(ART_A, '2 April 2026, 01:59 UTC. Orion has just left the rocket\u2019s upper stage, 3 h 24 min after launch from Kennedy Space Center. NASA\u2019s tracking starts here.', 10),
-    ev(ART_A + 10*1000*120, 'Drag to look around. The clouds are today\u2019s, not those of April 2026.', 8),
+    ev(ART_A + 10*1000*120, 'Drag to look around. The clouds are those of the day, from NOAA\u2019s satellite archive.', 8),
     ev(D('02T03:25:00'), 'Orion fires its engine to draw away from the upper stage.', 6),
     ev(D('02T03:36:00'), 'A day in a high orbit round the Earth, to check the spacecraft before leaving.', 8),
     ev(D('02T11:30:00'), 'An engine burn at the top of the orbit lifts its low point.', 6),
@@ -3008,6 +3008,7 @@ function draw(s, now, still){
       if (ms < ART_A){ timeOffset += ART_A - ms; S = astro(ART_A); S.wx = weather(ART_A); }
     }
     artPlayer && artPlayer.sync(true);
+    artClouds();
     pose = artPose();
   }
   const v = view();
@@ -3395,8 +3396,29 @@ async function loadLive(){
     if (!credited){ credited = true; showCredit(); }
   } catch(e){}
 }
-setTimeout(loadLive, 200); setInterval(loadLive, 30*60e3);   // (today's clouds are asked for at once)
-document.addEventListener('visibilitychange', () => { if (!document.hidden) loadLive(); });   // (a phone pauses the timer while the app is away: look again on coming back)
+// The Artemis II flight has the clouds of its own days: 39 maps made by the same script (tools/clouds.py --at) from
+// NOAA's archive of those hours - every six hours through the coast (small: the Earth is a few pixels wide then), and
+// larger while Orion is near the Earth on 2-3 and 10 April (full size at the very start and end). The map nearest the
+// flight's clock is shown.
+const ART_CLOUDS = [['02T03',2],['02T09',1],['02T15',1],['02T21',1],['03T00',1],['03T06',0],['03T12',0],['03T18',0],['04T00',0],['04T06',0],['04T12',0],['04T18',0],['05T00',0],['05T06',0],['05T12',0],['05T18',0],['06T00',0],['06T06',0],['06T12',0],['06T18',0],['07T00',0],['07T06',0],['07T12',0],['07T18',0],['08T00',0],['08T06',0],['08T12',0],['08T18',0],['09T00',0],['09T06',0],['09T12',0],['09T18',0],['10T00',0],['10T06',0],['10T12',0],['10T15',1],['10T18',1],['10T21',2],['10T23',2]].map(e => ({ t: Date.parse('2026-04-' + e[0] + ':05:00Z'), stamp: '202604' + e[0].replace('T', 'T') + '05', full: e[1] }));
+const artCl = { key: '', busy: false };
+async function artClouds(){
+  if (artCl.busy) return;
+  const ms = nowMs(); let e = ART_CLOUDS[0]; for (const x of ART_CLOUDS) if (Math.abs(x.t - ms) < Math.abs(e.t - ms)) e = x;
+  // (played fast, a full-size map is read at half size: it is on screen for a second or two)
+  const LW = !e.full ? 1024 : e.full < 2 || lowMem || (artPlayer && artPlayer.eyeRate > 300) ? 2048 : 4096, key = e.stamp + ':' + LW;
+  if (key === artCl.key) return;
+  artCl.busy = true;
+  try {
+    const get = async n => { const r = await fetch('tex/artemis/' + n + '-' + e.stamp + '.jpg'); if (!r.ok) throw 0; return createImageBitmap(await r.blob()); };
+    const b = await get('clouds'), cloud = grayOf(b, LW, LW/2); if (b.close) b.close();
+    let tops = null; try { const b2 = await get('tops'); await pause(); tops = grayOf(b2, LW, LW/2); if (b2.close) b2.close(); } catch(_){}
+    useCloud(cloud, tops, LW, LW/2, e.t, 2); artCl.key = key;
+  } catch(_){ artCl.key = key; }                             // (a map that cannot be had is not asked for again and again)
+  artCl.busy = false;
+}
+if (!ART){ setTimeout(loadLive, 200); setInterval(loadLive, 30*60e3); }   // (today's clouds are asked for at once)
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !ART) loadLive(); });   // (a phone pauses the timer while the app is away: look again on coming back)
 { // a placeholder so the sampler is always valid
   const tx = gl.createTexture(); gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, tx);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
