@@ -2165,7 +2165,7 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
 #ap .sheet{z-index:3;position:absolute;left:0;right:0;bottom:0;background:#212121;border-radius:12px 12px 0 0;padding:6px 0 calc(10px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s}#ap .sheet.open{transform:none}
 #ap .sheet.sp{padding:4px 16px calc(16px + env(safe-area-inset-bottom))}#ap .sp h3{margin:10px 0 12px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.15)}
 #ap .sp .val{text-align:center;font-size:22px;font-weight:600;margin:14px 0 12px;font-variant-numeric:tabular-nums}
-#ap .sp .row{display:flex;align-items:center;gap:14px}#ap .sheet.sp button.pm{width:36px;height:36px;padding:0;flex:none;border-radius:50%;background:rgba(255,255,255,.1);font-size:22px;justify-content:center}
+#ap .sp .row{display:flex;align-items:center;gap:14px}#ap .sheet.sp button.pm{width:36px;height:36px;padding:0;flex:none;border-radius:50%;background:rgba(255,255,255,.1);font-size:0;position:relative}#ap .sheet.sp button.pm:before,#ap .sheet.sp button.pm.plus:after{content:'';position:absolute;left:50%;top:50%;width:12px;height:2px;margin:-1px 0 0 -6px;background:#fff}#ap .sheet.sp button.pm.plus:after{transform:rotate(90deg)}
 #ap .sp .sl{flex:1;position:relative;height:36px;cursor:pointer;touch-action:none}#ap .sp .sl:before{content:'';position:absolute;left:0;right:0;top:16px;height:4px;border-radius:2px;background:rgba(255,255,255,.25)}
 #ap .sp .sl i{position:absolute;left:0;top:16px;height:4px;border-radius:2px;background:#fff}#ap .sp .sl u{position:absolute;top:8px;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:#fff}
 #ap .sp .pre{display:flex;gap:8px;margin-top:16px}#ap .sheet.sp .pre button{flex:1;width:auto;padding:9px 0;justify-content:center;border-radius:18px;background:rgba(255,255,255,.1);font-size:14px;font-weight:500;position:relative}
@@ -2270,7 +2270,7 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
   $('.spd').addEventListener('click', () => {
     if (sheet.classList.contains('open') && sheet.classList.contains('sp')){ sheet.classList.remove('open'); return; }
     sheet.classList.add('sp');
-    sheet.innerHTML = `<h3>Playback speed</h3><div class="val"></div><div class="row"><button class="pm" data-s="-1" aria-label="Slower">−</button><div class="sl"><i></i><u></u></div><button class="pm" data-s="1" aria-label="Faster">+</button></div>
+    sheet.innerHTML = `<h3>Playback speed</h3><div class="val"></div><div class="row"><button class="pm" data-s="-1" aria-label="Slower"></button><div class="sl"><i></i><u></u></div><button class="pm plus" data-s="1" aria-label="Faster"></button></div>
       <div class="pre">` + [1, 2, 5, 10, 30].map(r => `<button data-r="${r}">${r < 10 ? r.toFixed(1) : r}${r === 1 ? '<small>Normal</small>' : ''}</button>`).join('') + `</div>`;
     sheet.querySelectorAll('.pm').forEach(b => b.addEventListener('click', () => { const d = +b.dataset.s, st = (rate < 2 || (rate === 2 && d < 0)) ? 0.25 : (rate < 10 || (rate === 10 && d < 0)) ? 1 : 5; spSet(Math.round((rate + d*st)*20)/20); }));
     sheet.querySelectorAll('.pre button').forEach(b => b.addEventListener('click', () => spSet(+b.dataset.r)));
