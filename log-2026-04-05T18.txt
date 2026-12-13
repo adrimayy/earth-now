@@ -1,0 +1,7 @@
+hour 2026-04-05 18:00 UTC (3000, 5000)
+  clear-sky look from 7 earlier days
+  model: cycle 2026-04-05 12 + 6 h
+  night relation (counts colder > brightness): 0>0.04, 2>0.11, 6>0.21, 13>0.35, 24>0.44, 39>0.46, 58>0.56, 83>0.58, 112>0.66, 136>0.87
+  low cloud the model has (share of sky > brightness): 0.01>0.00, 0.10>0.02, 0.29>0.03, 0.50>0.04, 0.70>0.05, 0.88>0.05, 0.99>0.24
+  model cloud south: by rank (model 0.04, 0.23, 0.48 -> 0.24, 0.41, 0.55); north: by rank (model 0.03, 0.18, 0.46 -> 0.21, 0.41, 0.65)
+written: cloud over 75% of the map; tops: half below 2.2 km, a tenth above 5.8 km
