@@ -901,7 +901,21 @@ void main(){
     float Fc = rho < 20.0 ? 0.0532*pow(rho, -2.5) : 2.97e-5*pow(rho/20.0, -2.2);   // dust
     vec3 tS = rd - uSun*dot(rd, uSun); float tl = length(tS);
     float off = tl > 1.0e-5 ? dot(tS, uEcl)/tl : 0.0;                   // 0 along the plane of the planets, 1 at right angles to it
-    Lbg += vec3(1.0, 0.97, 0.92)*(uEsun/(PI*uSunRad*uSunRad))*1.0e-6*(Kc + Fc/(1.0 + 2.3*smoothstep(4.0, 60.0, rho)*off*off));
+    // Streamers. The corona's gas is electrically charged and follows the Sun's magnetic field, which draws it out
+    // into rays: a few broad ones and many fine ones - "baby hair", the Artemis II crew called them as they showed
+    // round the Moon's edge. Smooth at the Sun's edge, more distinct farther out, where the rays also reach farther
+    // than the gas between them. (Fixed to the Sun: they change over days, not minutes.)
+    float ray = 1.0;
+    if (rho < 40.0 && tl > 1.0e-5){
+      vec3 e2 = normalize(cross(uSun, uEcl)); float ca = dot(tS, uEcl)/tl, sa = dot(tS, e2)/tl;
+      vec3 q = vec3(ca, sa, 0.37);
+      float broad = noise(q*1.6 + 3.1), mid = noise(q*3.4 + 7.7), fine = noise(q*7.5 + 1.3), hair = noise(q*17.0 + 5.9);
+      float pat = 0.35 + 1.5*broad*broad + 0.9*mid*mid*broad + 0.55*(fine - 0.5) + 0.35*(hair - 0.5)*smoothstep(0.3, 0.7, broad + mid*0.5);
+      float amt = smoothstep(1.03, 2.2, rho)*(1.0 - smoothstep(14.0, 40.0, rho));
+      ray = mix(1.0, max(pat, 0.12)*pow(rho, 1.3*broad*broad), amt);
+    }
+    float Fs = Fc*mix(1.0, ray, 0.6*(1.0 - smoothstep(6.0, 30.0, rho)));  // (near the Sun part of this term is gas too)
+    Lbg += vec3(1.0, 0.97, 0.92)*(uEsun/(PI*uSunRad*uSunRad))*1.0e-6*(Kc*ray + Fs/(1.0 + 2.3*smoothstep(4.0, 60.0, rho)*off*off));
   }
   // Sun: rays that graze the atmosphere are bent toward the Earth (refraction), which lifts and flattens
   // the low part of the disc and lets sunlight from behind the Earth through the limb (red eclipse ring).
@@ -2039,13 +2053,13 @@ function artAt(ms){                                          // Orion, the Earth
   return { o, e: lin(ART.E), s: lin(ART.Su) };
 }
 // The eclipse as chapters on its own clock, so that it can be skipped and dragged through like a video and look the
-// same whichever way a moment is reached. All in real time, the eye's recovery included: after the Sun the cones (the
-// cells for colour and detail) rebuild their pigment over some 5-10 minutes, so the ring comes back slowly; the rods
-// (dim-light vision) go on for 20-30 minutes, so the faint blue earthshine is for later - "these human eyes that have
-// had twenty minutes to adjust to this darkness".
+// same whichever way a moment is reached. All in real time. The crew wore eclipse glasses until the Sun was gone, so
+// their eyes were not dazzled: the Moon was "a hole in the universe" for a moment, and "seconds after the sun set
+// behind the moon, you can see earthshine", with the corona "a halo almost around the entire moon". The faint blue
+// of the Earth-lit craters is for eyes that "have had twenty minutes to adjust to this darkness" (the rods' time).
 const ART_CH = [
-  { name: 'Black hole', a: Date.parse('2026-04-07T00:35:15Z'), b: Date.parse('2026-04-07T00:37:15Z') },
-  { name: 'The ring', a: Date.parse('2026-04-07T00:37:15Z'), b: Date.parse('2026-04-07T00:55:15Z') },
+  { name: 'Black hole', a: Date.parse('2026-04-07T00:35:15Z'), b: Date.parse('2026-04-07T00:36:15Z') },
+  { name: 'The ring', a: Date.parse('2026-04-07T00:36:15Z'), b: Date.parse('2026-04-07T00:55:15Z') },
   { name: 'Blue craters', a: Date.parse('2026-04-07T00:55:15Z'), b: Date.parse('2026-04-07T01:24:00Z') },
   { name: 'Sun returns', a: Date.parse('2026-04-07T01:24:00Z'), b: Date.parse('2026-04-07T01:30:00Z') } ];
 const ART_A = ART_CH[0].a, ART_B = ART_CH[ART_CH.length - 1].b;
@@ -2100,13 +2114,15 @@ function artPose(){
 //  - top right: captions (Victor Glover's own words at the moments he describes) and playback speed
 const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
   const CAP = [                                               // his words, at the moments they describe
-    [0, 120, 'Where the Moon was, there is a black hole in the universe.'],
-    [180, 420, 'That hole starts to slowly come back into focus.'],
-    [420, 660, 'And I can see a ring behind the rock... I’m like, wait, there’s no atmosphere.'],
-    [660, 900, '“We have gone sci-fi.”'],
+    [0, 20, 'Where the Moon was, there is a black hole in the universe.'],
+    [22, 70, 'Seconds after the sun set behind the moon, you can see earthshine.'],
+    [75, 130, 'That hole starts to slowly come back into focus.'],
+    [135, 300, 'The sun has gone behind the moon and the corona is still visible. It\u2019s bright and creates a halo almost around the entire moon.'],
+    [300, 480, 'And I can see a ring behind the rock... I\u2019m like, wait, there\u2019s no atmosphere.'],
+    [480, 720, '\u201cWe have gone sci-fi.\u201d'],
     [1200, 1500, 'Over the western edge, we saw craters. But they were blue.'],
     [1500, 1860, 'With these human eyes that have had twenty minutes to adjust to this darkness, this faint blue glow. A blue crescent.'],
-    [1860, 2100, 'I’ve never seen anything like it.'] ];
+    [1860, 2100, 'I\u2019ve never seen anything like it.'] ];
   const css = document.createElement('style');
   css.textContent = `#ap{position:fixed;left:0;top:0;right:0;bottom:0;z-index:5;-webkit-touch-callout:none;font:13px -apple-system,system-ui,Roboto,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
 #ap .ui{position:absolute;inset:0;background:rgba(0,0,0,.35);transition:opacity .25s}#ap.off .ui{opacity:0;pointer-events:none}
@@ -2795,7 +2811,9 @@ function lumDigest(){
     const rho = Math.max(1, (rM - Math.acos(Math.min(1, dot(sc(m, 1/dm), S.sun))))/S.sunRad);
     const Kc = 1.425*Math.pow(rho, -7) + 2.565*Math.pow(rho, -17), Fc = rho < 20 ? 0.0532*Math.pow(rho, -2.5) : 2.97e-5*Math.pow(rho/20, -2.2);
     const Lz = r => { const q = r/S.sunRad; return S.Esun/(Math.PI*S.sunRad*S.sunRad)*1e-6*(1.425*Math.pow(q, -7) + 2.565*Math.pow(q, -17) + (q < 20 ? 0.0532*Math.pow(q, -2.5) : 2.97e-5*Math.pow(q/20, -2.2))); };
-    La = Math.max(La, 0.6*Lz(rho*S.sunRad));
+    // (...but no brighter than leaves the Earth-lit side of the Moon in sight: the eye takes in both at once - "seconds
+    // after the sun set behind the moon, you can see earthshine" - where a screen, with its far smaller range, cannot)
+    La = Math.max(La, Math.min(0.6*Lz(rho*S.sunRad), 12*S.Eearth*0.12/Math.PI));
     ART.black = 0.8*Lz(4.5*rM);                             // (the faint glow a Moon's width out is the eye's black: it fades into the dark)
   }
   targetLogLa = Math.log10(Math.min(3e6, Math.max(1e-5, La)));   // cones adapt (bleach) up to ~1e6-1e7 cd/m²
@@ -2837,10 +2855,10 @@ function draw(s, now, still){
   // pigment regeneration. After daylight: ~3 log units at once, then ~4 s per log unit (time-compressed from
   // minutes) so the night side appears within seconds. After the Sun (heavy bleaching): only ~1.5 log units
   // at once and ~20 s per log unit, so its afterglow keeps you dazzled and a setting Sun's glow stays small.
-  const artEye = ART && ART.mode === 'eclipse' ? (nowMs() - ART_A)/480e3 : 2;   // (the cones' recovery: 8 minutes)
-  if (artEye < 1){                                           // "a black hole": still bleached by the Sun, then slowly recovering
-    const x = Math.max(0, Math.min(1, (artEye - 0.19)/0.81)), e = x*x*(3 - 2*x);
-    logLa = 5.5 + (Math.min(targetLogLa, 5.5) - 5.5)*e; bleach = logLa;   // (redrawn sharp, as often as the eye adapts: see frame)
+  const artEye = ART && ART.mode === 'eclipse' ? (nowMs() - ART_A)/40e3 : 2;
+  if (artEye < 1){                                           // "a hole in the universe": glasses just off, the eye settling to the dark within seconds
+    const x = Math.max(0, Math.min(1, (artEye - 0.1)/0.9)), e = x*x*(3 - 2*x);
+    logLa = 3.5 + (Math.min(targetLogLa, 3.5) - 3.5)*e; bleach = logLa;   // (redrawn sharp, as often as the eye adapts: see frame)
   } else if (!freezeLa){
     if (targetLogLa > logLa){ logLa += (targetLogLa - logLa)*(1 - Math.exp(-dt/0.35)); }
     else {
