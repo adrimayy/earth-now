@@ -2181,13 +2181,27 @@ function artPose(){
   //     bluer than sunlight - the Earth's air scatters blue light out of the sunbeam back into space, the reason the
   //     sky is blue - and so dim that the eye sees it mostly with its rods, which add a bluish cast of their own (the
   //     Purkinje shift: in dim light blue looks relatively brighter than red).
-  // Which way the eye faces to begin with: toward whichever of the Earth and the Moon looks the larger from where
+  // Which way the eye faces to begin with: toward whichever of the Earth and the Moon looks the larger (near the Earth,
+  // along its horizon: below) from where
   // Orion is (the Earth until a few hours before the fly-by, the Moon around it, the Earth again on the way home),
   // turning from one to the other as they come to the same size. Which way the crew actually faced, moment by moment,
   // is not in the tracking - so this is only where the view starts, and it can be turned by dragging.
   const dm = sub(S.moon, cam), rM = Math.asin(Math.min(1, RMOON_J/len(dm))), rE = Math.asin(Math.min(1, 1/len(cam)));
   const kx = Math.min(1, Math.max(0, (Math.log(rM/rE) + 0.35)/0.7)), k = kx*kx*(3 - 2*kx);
-  let look = norm(add(sc(norm(sc(cam, -1)), 1 - k), sc(norm(dm), k)));
+  // Near the Earth the view is not straight down but ahead along the flight, tipped down just far enough that the
+  // horizon lies level across the upper part of the picture: the ground or sea rolling by below, the curve of the Earth
+  // with its thin blue line of air, and space above. How far down that is follows from the height alone (the horizon
+  // sinks as Orion climbs), so from the pad it is nearly level, in orbit a steep look down, and by about 30,000 km it
+  // has become the whole Earth seen face-on - with no jump anywhere.
+  const rad = norm(cam), dip = Math.acos(Math.min(1, 1/len(cam)));
+  const ta = Math.max(ART_A, ms - 30e3), tb = Math.min(ART_B, ms + 30e3);
+  let fw = sub(artCam(tb, astro(tb)).cam, artCam(ta, astro(ta)).cam); fw = sub(fw, sc(rad, dot(fw, rad)));
+  fw = len(fw) > 1e-9 ? norm(fw) : norm(cross([0, 1, 0], rad));
+  const pt = Math.min(Math.PI/2, dip + Math.min(0.35, 0.15*innerHeight*CSS_PIX));
+  const lookE = norm(sub(sc(fw, Math.cos(pt)), sc(rad, Math.sin(pt)))), upE = norm(add(sc(rad, Math.cos(pt)), sc(fw, Math.sin(pt))));
+  const fx = Math.min(1, Math.max(0, (len(cam) - 4)/6)), wE = (1 - fx*fx*(3 - 2*fx))*(1 - k)*(ART.face ? 0 : 1);   // (level horizon near the Earth, north up far from it)
+  const upPref = norm(add(sc(upE, wE), sc([0, 1, 0], 1 - wE)));
+  let look = norm(add(sc(lookE, 1 - k), sc(norm(dm), k)));
   if (ART.face) look = norm(ART.face === 'moon' ? dm : sc(cam, -1));   // (turned to one of them by its marker: see the player)
   // One fixed field of view for the whole flight, set so that the Moon is half the screen wide when the eclipse
   // begins. The eye stays where the crew were, so the Earth and the Moon are seen to grow and shrink as Orion's
@@ -2195,7 +2209,7 @@ function artPose(){
   // 13,700 km at the end) - nothing is zoomed.
   if (!ART.rM0) ART.rM0 = Math.asin(1737.4/artCam(ART_EA, astro(ART_EA)).dM);
   CSS_PIX = Math.max(CSS_PIX0, 2*ART.rM0/(0.5*Math.min(innerWidth, 1.6*innerHeight)));
-  let vb = sc(look, -1), up = norm(sub([0, 1, 0], sc(vb, vb[1]))), vr = cross(up, vb);
+  let vb = sc(look, -1), up = norm(sub(upPref, sc(vb, dot(vb, upPref)))), vr = cross(up, vb);
   // Looking around: the eye stays in the capsule and turns - sideways about its upright, then up or down.
   if (ART.yaw || ART.pit){
     const cy = Math.cos(ART.yaw), sy = Math.sin(ART.yaw), cp = Math.cos(ART.pit), sp = Math.sin(ART.pit);
@@ -2504,7 +2518,9 @@ const artPlayer = ART ? (() => {
     const dE = sc(p.cam, -1), dM = sub(S.moon, p.cam), rE = Math.asin(Math.min(1, 1/len(dE))), rM = Math.asin(Math.min(1, RMOON_J/len(dM)));
     const sep = Math.acos(Math.max(-1, Math.min(1, dp(norm(dE), norm(dM))))), hid = sep < Math.abs(rE - rM);   // one wholly behind the other
     for (const o of OSI){ const d = norm(o.b === 'earth' ? dE : dM), x = dp(d, p.vr), y = dp(d, p.vu), z = -dp(d, p.vb);
-      const inView = z > 0 && Math.abs(x/z/CSS_PIX) < W/2 && Math.abs(y/z/CSS_PIX) < H/2, on = !inView && !hid;
+      // (in view: its centre is in the picture, or - for a body seen large, as the Earth is along its horizon - any of
+      // its disc reaches into the picture's middle)
+      const rb = o.b === 'earth' ? rE : rM, inView = (z > 0 && Math.abs(x/z/CSS_PIX) < W/2 && Math.abs(y/z/CSS_PIX) < H/2) || Math.acos(Math.max(-1, Math.min(1, z))) - rb < 0.5*Math.min(W, H)*CSS_PIX, on = !inView && !hid;
       o.d.classList.toggle('on', on);
       if (!on){ o.on = false; continue; }
       const tg = Math.atan2(x, y)*180/Math.PI, sd = Math.hypot(x, y);
