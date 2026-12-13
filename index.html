@@ -2193,6 +2193,14 @@ const artPlayer = ART && ART.mode === 'eclipse' ? (() => {
     pressT = setTimeout(() => { held = true; $('.fast').classList.add('show'); hideUI(); }, 450);
   });
   // drag on the picture: look around (double-tap the middle to look back at the Moon)
+  // a mouse heading down is going for the timeline: bring it up, and keep it while the pointer is near it
+  let hov = false;
+  el.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || down || e.buttons) return;
+    if (e.clientY > innerHeight - 130){ hov = true; showUI(true); }
+    else if (hov){ hov = false; showUI(); }
+    else if (e.movementY > 1 && el.classList.contains('off')) showUI();
+  });
   el.addEventListener('pointermove', e => {
     if (!down || held) return;
     if (!down.drag && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) return;
