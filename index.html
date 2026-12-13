@@ -2095,8 +2095,12 @@ function artPose(){
   const rM = Math.asin(RMOON_J/len(sub(S.moon, cam)));
   const m = norm(sub(S.moon, cam)), e = norm(sc(cam, -1)), side = norm(sub(e, sc(m, dot(e, m))));
   const edge = norm(add(sc(m, Math.cos(rM*0.8)), sc(side, Math.sin(rM*0.8))));   // (the Earth-lit edge)
-  ART.turn = ART.mode === 'eclipse' ? artTurn(ms) : 0;
-  const wide = Math.max(CSS_PIX0, 2*rM/(0.5*Math.min(innerWidth, 1.6*innerHeight)));
+  ART.turn = 0;                                              // (the view no longer turns or zooms: see below)
+  // One fixed field of view for the whole eclipse, set so that the Moon is half the screen wide at the start. The eye
+  // stays where the crew were, so the Moon is seen to shrink as Orion draws away from it (by about a quarter over the
+  // eclipse: 10,300 km from its centre at the start, 13,700 km at the end) - nothing is zoomed.
+  if (!ART.rM0){ const o0 = artAt(ART_A).o; ART.rM0 = Math.asin(1737.4/Math.hypot(o0[0], o0[1], o0[2])); }
+  const wide = Math.max(CSS_PIX0, 2*ART.rM0/(0.5*Math.min(innerWidth, 1.6*innerHeight)));
   if (ART.mode === 'earthshine'){ look = edge; CSS_PIX = CSS_PIX0; }
   else if (ART.mode === 'earthset') CSS_PIX = CSS_PIX0;
   else { look = norm(add(sc(look, 1 - ART.turn), sc(edge, ART.turn))); CSS_PIX = Math.exp(Math.log(wide)*(1 - ART.turn) + Math.log(CSS_PIX0)*ART.turn); }
@@ -2813,7 +2817,10 @@ function lumDigest(){
     const Lz = r => { const q = r/S.sunRad; return S.Esun/(Math.PI*S.sunRad*S.sunRad)*1e-6*(1.425*Math.pow(q, -7) + 2.565*Math.pow(q, -17) + (q < 20 ? 0.0532*Math.pow(q, -2.5) : 2.97e-5*Math.pow(q/20, -2.2))); };
     // (...but no brighter than leaves the Earth-lit side of the Moon in sight: the eye takes in both at once - "seconds
     // after the sun set behind the moon, you can see earthshine" - where a screen, with its far smaller range, cannot)
-    La = Math.max(La, Math.min(0.6*Lz(rho*S.sunRad), 12*S.Eearth*0.12/Math.PI));
+    // Over twenty minutes the rods adapt, and the eye's level sinks toward the Earth-lit side: its craters, faintly
+    // blue, grow clearer while the ring glares the more ("these human eyes that have had twenty minutes to adjust").
+    const dk = Math.min(1, Math.max(0, (nowMs() - ART_A - 180e3)/1020e3)), kE = 12*Math.pow(2.5/12, dk*dk*(3 - 2*dk));
+    La = Math.max(La, Math.min(0.6*Lz(rho*S.sunRad), kE*S.Eearth*0.12/Math.PI));
     ART.black = 0.8*Lz(4.5*rM);                             // (the faint glow a Moon's width out is the eye's black: it fades into the dark)
   }
   targetLogLa = Math.log10(Math.min(3e6, Math.max(1e-5, La)));   // cones adapt (bleach) up to ~1e6-1e7 cd/m²
