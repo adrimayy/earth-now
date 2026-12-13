@@ -2085,7 +2085,7 @@ const ART_REBUILT = (() => {
   const L0 = Date.parse('2026-04-01T22:35:12Z'), L1 = L0 + 498e3, B0 = Date.parse('2026-04-02T00:24:00Z'), B1 = Date.parse('2026-04-02T00:44:00Z');
   const pad = geo(28.6272, -80.6208), wB = toW(posB(L1), L1), gB = norm(wB), hB = altW(wB);
   const posPre = ms => {
-    if (ms <= L1){ const x = Math.max(0, (ms - L0)/(L1 - L0)), u = slerp(pad, gB, Math.pow(x, 2.4)); return toI(sc(u, surf(u) + 0.09 + (hB - 0.09)*Math.pow(x, 1.8)), ms); }
+    if (ms <= L1){ const x = Math.max(0, (ms - L0)/(L1 - L0)), u = slerp(pad, gB, Math.pow(x, 3.2));   // (hardly any way downrange in the first minute, as with the real rocket) return toI(sc(u, surf(u) + 0.09 + (hB - 0.09)*Math.pow(x, 1.8)), ms); }
     const w = sm((ms - B0)/(B1 - B0)); return w <= 0 ? posB(ms) : w >= 1 ? posC(ms) : add(sc(posB(ms), 1 - w), sc(posC(ms), w)); };
   // --- after: the fall forwards to the air, then slowed to the sea
   const D = []; r = last.slice(1, 4); v = last.slice(4, 7); t = last[0]; D.push(r); let ei = null;
@@ -2225,10 +2225,11 @@ const artPlayer = ART ? (() => {
     for (let i = i0; i < n; i++){ const a = Math.max(TA, B0 + i*H), b = Math.min(TB, B0 + (i + 1)*H); T.push(b); W.push([(b - a)/H, (w[i] + 2*w[i + 1] + w[i + 2])/4*(b - a)/H]); }
     const sd = W.reduce((q, x) => q + x[0], 0), sp = W.reduce((q, x) => q + x[1], 0), V = [0];
     W.forEach(x => V.push(V[V.length - 1] + 60*(0.25*x[0]/sd + 0.75*x[1]/sp)));
-    // ...with 15 seconds before it for the launch (9 for the climb, 6 for the first orbits up to where the tracking
+    // ...with 15 seconds before it for the launch (9 for the climb - 5 of them for its first two minutes, while the
+    // space centre is still below - and 6 for the first orbits up to where the tracking
     // starts) and 15 after it for the landing (3 down to the air, 12 through it to the sea): a minute and a half in all.
     const R = ART_REBUILT;
-    return { T: [R.L0, R.L1, ...T, R.EI, R.S1], V: [0, 9, ...V.map(x => x + 15), 78, 90] }; })();
+    return { T: [R.L0, R.L0 + 120e3, R.L1, ...T, R.EI, R.S1], V: [0, 5, 9, ...V.map(x => x + 15), 78, 90] }; })();
   const vSeg = (A, x) => { let lo = 0, hi = A.length - 1; while (hi - lo > 1){ const m = (lo + hi) >> 1; if (A[m] <= x) lo = m; else hi = m; } return lo; };
   const Vof = ms => { ms = Math.min(ART_B, Math.max(ART_A, ms)); const i = vSeg(VT.T, ms); return VT.V[i] + (ms - VT.T[i])/(VT.T[i + 1] - VT.T[i])*(VT.V[i + 1] - VT.V[i]); };
   const msOfV = v => { v = Math.min(VTOT, Math.max(0, v)); const i = vSeg(VT.V, v); return VT.T[i] + (v - VT.V[i])/(VT.V[i + 1] - VT.V[i])*(VT.T[i + 1] - VT.T[i]); };
@@ -2238,7 +2239,7 @@ const artPlayer = ART ? (() => {
   const hi = (t, text, secs = 2.6) => [t, msOfV(Vof(t) + secs) + (Vof(t) + secs >= VTOT ? 1 : 0), text];
   const CAPA = [                                              // the one-minute cut: a few words at each moment it slows for
     hi(ART_A, '1 April 2026, 22:35 UTC. Lift-off from Kennedy Space Center, pad 39B.', 4),
-    hi(ART_A + 150e3, 'Up, then over the Atlantic. (The launch is rebuilt from NASA\u2019s times: the tracking starts later.)', 4),
+    hi(ART_A + 125e3, 'Up, then over the Atlantic. (The launch is rebuilt from NASA\u2019s times: the tracking starts later.)', 4),
     hi(ART_REBUILT.L1, 'In orbit. Twice round the Earth before leaving.', 3),
     hi(ART_T0, '2 April. Orion leaves its rocket; NASA\u2019s tracking starts here.', 3),
     hi(D('02T11:00:00'), 'A day in high orbit round the Earth.'),
