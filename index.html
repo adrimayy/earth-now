@@ -2186,6 +2186,7 @@ function artPose(){
   const dm = sub(S.moon, cam), rM = Math.asin(Math.min(1, RMOON_J/len(dm))), rE = Math.asin(Math.min(1, 1/len(cam)));
   const kx = Math.min(1, Math.max(0, (Math.log(rM/rE) + 0.35)/0.7)), k = kx*kx*(3 - 2*kx);
   let look = norm(add(sc(norm(sc(cam, -1)), 1 - k), sc(norm(dm), k)));
+  if (ART.face) look = norm(ART.face === 'moon' ? dm : sc(cam, -1));   // (turned to one of them by its marker: see the player)
   // One fixed field of view for the whole flight, set so that the Moon is half the screen wide when the eclipse
   // begins. The eye stays where the crew were, so the Earth and the Moon are seen to grow and shrink as Orion's
   // distance from them changes (the Moon by about a quarter over the eclipse: 10,300 km from its centre at the start,
@@ -2319,6 +2320,7 @@ const artPlayer = ART ? (() => {
 #ap .bar.drag .seg{top:10px;height:5px}#ap .bar.drag .seg.cur{top:9px;height:7px}
 #ap .dot{position:absolute;top:5.5px;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:#f00;transition:transform .12s}#ap .bar.drag .dot{transform:scale(1.35)}
 #ap .tip{pointer-events:none;position:absolute;bottom:30px;transform:translateX(-50%);text-align:center;font-size:12px;white-space:nowrap;opacity:0;transition:opacity .12s;text-shadow:0 1px 3px #000}#ap .tip b{display:block;font-size:13px;font-weight:500}#ap.drag .tip{opacity:1}
+#ap .osi{position:absolute;left:0;top:0;width:48px;height:48px;opacity:0;pointer-events:none;transition:opacity .25s;cursor:pointer}#ap .osi canvas{position:absolute;left:11px;top:11px;width:26px;height:26px;border-radius:50%}#ap:not(.off) .osi.on,#ap.look .osi.on{opacity:.85;pointer-events:auto}
 #ap .thin{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(255,255,255,.25);transition:opacity .25s}#ap .thin i{position:absolute;left:0;top:0;bottom:0;background:#f00}#ap:not(.off) .thin{opacity:0}
 #ap .cap{pointer-events:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));max-width:86%;text-align:center;font-size:15px;line-height:1.35;padding:3px 8px;background:rgba(8,8,8,.75);border-radius:3px;transition:bottom .25s}#ap.off .cap{bottom:calc(26px + env(safe-area-inset-bottom))}#ap .cap:empty{display:none}
 #ap .rip{position:absolute;top:0;bottom:0;width:42%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;background:rgba(255,255,255,.08)}
@@ -2377,7 +2379,7 @@ const artPlayer = ART ? (() => {
   };
   const ripple = (side, n) => { flash(side); const r = $(side < 0 ? '.rip.l' : '.rip.r'); $(side < 0 ? '.rip.r' : '.rip.l').classList.remove('show'); r.classList.add('show'); clearTimeout(ripT); ripT = setTimeout(() => el.querySelectorAll('.rip').forEach(x => x.classList.remove('show')), 650); };
   el.addEventListener('pointerdown', e => {
-    e.stopPropagation(); if (e.target.closest('button, .bar, .sheet')) return;
+    e.stopPropagation(); if (e.target.closest('button, .bar, .sheet, .osi')) return;
     if (sheet.classList.contains('open')){ sheet.classList.remove('open'); return; }
     down = { x: e.clientX, y: e.clientY, t: performance.now() };
     pressT = setTimeout(() => { held = true; $('.fast').classList.add('show'); hideUI(); }, 450);
@@ -2394,21 +2396,21 @@ const artPlayer = ART ? (() => {
   el.addEventListener('pointermove', e => {
     if (!down || held) return;
     if (!down.drag && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8) return;
-    if (!down.drag){ down.drag = true; clearTimeout(pressT); down.px = e.clientX; down.py = e.clientY; try { el.setPointerCapture(e.pointerId); } catch (_){} }
+    if (!down.drag){ down.drag = true; el.classList.add('look'); clearTimeout(pressT); down.px = e.clientX; down.py = e.clientY; try { el.setPointerCapture(e.pointerId); } catch (_){} }
     ART.yaw = (ART.yaw || 0) - (e.clientX - down.px)*CSS_PIX; ART.pit = Math.max(-1.45, Math.min(1.45, (ART.pit || 0) + (e.clientY - down.py)*CSS_PIX));
     down.px = e.clientX; down.py = e.clientY; touch();
   });
   el.addEventListener('pointerup', e => {
     e.stopPropagation(); clearTimeout(pressT);
-    if (down && down.drag){ down = null; return; }
+    if (down && down.drag){ down = null; el.classList.remove('look'); return; }
     if (held){ held = false; $('.fast').classList.remove('show'); down = null; return; }
     if (!down) return; const x = down.x; down = null;
     const side = x < innerWidth*0.35 ? -1 : x > innerWidth*0.65 ? 1 : 0, t = performance.now();
     if (e.pointerType === 'mouse'){                           // with a mouse, a click on the picture pauses or plays (a double click in the middle also looks back at the Moon)
-      if (t - tapT < 320 && (ART.yaw || ART.pit)){ ART.yaw = ART.pit = 0; touch(); }
+      if (t - tapT < 320 && (ART.yaw || ART.pit)){ ART.yaw = ART.pit = 0; ART.face = null; touch(); }
       tapT = t; if (ended){ seek(ART_A); paused = false; } else paused = !paused; showUI(); return;
     }
-    if (!side && tapSide === 0 && tapN >= 1 && t - tapT < 320 && (ART.yaw || ART.pit)){ ART.yaw = ART.pit = 0; tapN = 0; clearTimeout(tapH); touch(); return; }
+    if (!side && tapSide === 0 && tapN >= 1 && t - tapT < 320 && (ART.yaw || ART.pit)){ ART.yaw = ART.pit = 0; ART.face = null; tapN = 0; clearTimeout(tapH); touch(); return; }
     if (side && side === tapSide && t - tapT < 320){ tapN++; clearTimeout(tapH); seek(skipTo(side)); ripple(side, tapN); tapT = t; return; }
     tapSide = side; tapN = 1; tapT = t;
     clearTimeout(tapH); tapH = setTimeout(() => { el.classList.contains('off') ? showUI() : hideUI(); }, side ? 300 : 0);
@@ -2455,6 +2457,39 @@ const artPlayer = ART ? (() => {
   bar.addEventListener('pointermove', e => { if (bar.classList.contains('drag')) seek(msAt(e.clientX)); });
   const end = () => { bar.classList.remove('drag'); el.classList.remove('drag'); showUI(); };
   bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+  // Markers for the Earth and the Moon when they are out of the picture: a small picture of the body itself, as it is
+  // lit and turned at that moment (the app's own maps, today's or the day's clouds, the Sun where it is), with a tip
+  // pointing the true way to it, placed where that line leaves the screen. A click turns the view to face it. They
+  // are kept out of the way: shown only with the controls or while the view is being dragged, never on a body in view.
+  const dp = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];     // (`dot` here is the bar's dot)
+  const mini = {};
+  for (const [k, src] of [['earth', 'tex/day2k.jpg'], ['moon', 'tex/moon1k.jpg']]){ const im = new Image();
+    im.onload = () => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 256, 128); mini[k] = x.getImageData(0, 0, 256, 128).data; };
+    im.src = src; }
+  const OSI = ['earth', 'moon'].map(b => { const d = document.createElement('div'); d.className = 'osi'; d.setAttribute('role', 'button'); d.setAttribute('aria-label', 'Turn to the ' + (b === 'earth' ? 'Earth' : 'Moon'));
+    d.innerHTML = '<svg width="48" height="48" viewBox="0 0 48 48"><path class="osit" d="M24 1l6 9H18z" fill="#fff"/><circle cx="24" cy="24" r="15" fill="rgba(255,255,255,.16)"/></svg><canvas width="52" height="52"></canvas>';
+    el.appendChild(d); d.addEventListener('click', e => { e.stopPropagation(); ART.yaw = ART.pit = 0; ART.face = b; touch(); showUI(); });
+    return { b, d, cv: d.querySelector('canvas'), tip: d.querySelector('.osit'), t: 0 }; });
+  const osiDraw = (o, f, vr, vu) => { const tex = mini[o.b]; if (!tex) return false;
+    const N = 52, x2 = o.cv.getContext('2d'), img = x2.createImageData(N, N), D = img.data, cl = o.b === 'earth' ? smallMaps.tCloud : null;
+    const up = norm(sub(vu, sc(f, dp(vu, f)))), rt = norm(sub(vr, sc(f, dp(vr, f)))), sun = S.sun;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++){ const x = (i + 0.5)/N*2 - 1, y = 1 - (j + 0.5)/N*2, r2 = x*x + y*y; if (r2 > 1) continue;
+      const z = Math.sqrt(1 - r2), n = [rt[0]*x + up[0]*y - f[0]*z, rt[1]*x + up[1]*y - f[1]*z, rt[2]*x + up[2]*y - f[2]*z], m = o.b === 'moon' ? moonMi(n) : n;
+      const u = Math.atan2(m[0], m[2])/(2*Math.PI) + 0.5, v = 0.5 - Math.asin(Math.max(-1, Math.min(1, m[1])))/Math.PI, k = (Math.min(127, Math.floor(v*128))*256 + Math.min(255, Math.floor(u*256)))*4;
+      let r = tex[k], g = tex[k + 1], bl = tex[k + 2];
+      if (cl){ const c = cl[(Math.min(179, Math.floor(v*180))*360 + Math.min(359, Math.floor(u*360)))*4]/255*0.9; r += (255 - r)*c; g += (255 - g)*c; bl += (255 - bl)*c; }
+      const lit = Math.pow(Math.max(0, Math.min(1, dp(n, sun)*1.15 + 0.02)), 0.6), q = (j*N + i)*4;
+      D[q] = r*lit; D[q + 1] = g*lit; D[q + 2] = bl*lit; D[q + 3] = 255*Math.max(0, Math.min(1, (1 - Math.sqrt(r2))*N/2)); }
+    x2.putImageData(img, 0, 0); return true; };
+  const osiSync = () => { const p = pose; if (!p || !S) return; const W = innerWidth, H = innerHeight, shown = !el.classList.contains('off') || el.classList.contains('look'), nowT = performance.now();
+    for (const o of OSI){ const d = norm(o.b === 'earth' ? sc(p.cam, -1) : sub(S.moon, p.cam)), x = dp(d, p.vr), y = dp(d, p.vu), z = -dp(d, p.vb);
+      const inView = z > 0 && Math.abs(x/z/CSS_PIX) < W/2 && Math.abs(y/z/CSS_PIX) < H/2;
+      o.d.classList.toggle('on', !inView && !!mini[o.b]); if (inView) continue;
+      const l = Math.hypot(x, y) || 1, dx = x/l, dy = -y/l;
+      const kx = Math.abs(dx) > 1e-6 ? (W/2 - 34)/Math.abs(dx) : 1e9, ky = dy > 1e-6 ? (H/2 - 84)/dy : dy < -1e-6 ? (H/2 - 70)/-dy : 1e9, k = Math.min(kx, ky);
+      o.d.style.transform = `translate(${Math.round(W/2 + dx*k - 24)}px,${Math.round(H/2 + dy*k - 24)}px)`;
+      o.tip.setAttribute('transform', `rotate(${(Math.atan2(dx, -dy)*180/Math.PI).toFixed(1)} 24 24)`);
+      if (shown && nowT - o.t > 400 && osiDraw(o, d, p.vr, p.vu)) o.t = nowT; } };
   showUI();
   setInterval(() => artPlayer && artPlayer.sync(), 100);    // (kept going between redraws, which come only every couple of seconds while still)
   return {
@@ -2477,6 +2512,7 @@ const artPlayer = ART ? (() => {
       set('spd', spFmt((held ? 2 : 1)*eff()) + 'x', v => { $('.spd').textContent = v; }); set('auto', auto + '|' + eff(), () => spShow()); set('cc', caps, v => $('.cc').classList.toggle('on', v));
       const cap = caps && (auto ? CAPA.filter(q => ms >= q[0] && ms < q[1]).pop() : CAP.find(q => ms >= q[0] && ms < q[1])); set('cap', cap ? cap[2] : '', v => { $('.cap').textContent = v; });
       busy = !!r && (r !== 1 || (ART.turn > 0 && ART.turn < 1));
+      osiSync();
     } };
 })() : null;
 function goEclipse(){
