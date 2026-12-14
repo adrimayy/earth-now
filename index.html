@@ -2110,7 +2110,8 @@ const ART_REBUILT = (() => {
     const a1 = acc(r), r2 = ax(r, v, h/2), v2 = ax(v, a1, h/2), a2 = acc(r2), r3 = ax(r, v2, h/2), v3 = ax(v, a2, h/2), a3 = acc(r3), r4 = ax(r, v3, h), v4 = ax(v, a3, h), a4 = acc(r4);
     return [r.map((x, i) => x + h/6*(v[i] + 2*v2[i] + 2*v3[i] + v4[i])), v.map((x, i) => x + h/6*(a1[i] + 2*a2[i] + 2*a3[i] + a4[i]))]; };
   const toW = (r, ms) => mulMV(astro(ms).J2Wr, r), toI = (w, ms) => mulMV(T3(astro(ms).J2Wr), w);
-  const geo = (la, lo) => [Math.cos(la/R2D)*Math.sin(lo/R2D), Math.sin(la/R2D), Math.cos(la/R2D)*Math.cos(lo/R2D)];
+  const geo = (la, lo) => { la = Math.atan(Math.tan(la/R2D)/(F*F));   // (a map's latitude is measured from the local vertical; the direction from the Earth's centre lies up to 0.19 degrees - 21 km - nearer the equator)
+    return [Math.cos(la)*Math.sin(lo/R2D), Math.sin(la), Math.cos(la)*Math.cos(lo/R2D)]; };
   const surf = u => RE/Math.sqrt(u[0]*u[0] + u[2]*u[2] + u[1]*u[1]*F*F);        // the ellipsoid's radius along a direction (km)
   const altW = w => { const d = len(w); return d - surf(sc(w, 1/d)); };
   const slerp = (a, b, f) => { const o = Math.acos(Math.min(1, dot(a, b))); return o < 1e-9 ? a : add(sc(a, Math.sin((1 - f)*o)/Math.sin(o)), sc(b, Math.sin(f*o)/Math.sin(o))); };
@@ -2127,7 +2128,7 @@ const ART_REBUILT = (() => {
   const L0 = Date.parse('2026-04-01T22:35:12Z'), L1 = L0 + 498e3, B0 = Date.parse('2026-04-02T00:24:00Z'), B1 = Date.parse('2026-04-02T00:44:00Z');
   const pad = geo(28.6272, -80.6208), wB = toW(posB(L1), L1), gB = norm(wB), hB = altW(wB);
   const posPre = ms => {
-    if (ms <= L1){ const x = Math.max(0, (ms - L0)/(L1 - L0)), u = slerp(pad, gB, Math.pow(x, 3.2)); return toI(sc(u, surf(u) + 0.09 + (hB - 0.09)*Math.pow(x, 1.8)), ms); }
+    if (ms <= L1){ const x = Math.max(0, (ms - L0)/(L1 - L0)), u = slerp(pad, gB, Math.pow(x, 3.2)); return toI(sc(u, surf(u) + 0.09 + (hB - 0.09)*(1 - Math.pow(1 - Math.pow(x, 1.8), 3))), ms); }   // (steep first, level at the end: about 13 km up at 70 s, 45 km at 132 s when the boosters leave, 90 km at 200 s - the heights NASA gave for this rocket)
     const w = sm((ms - B0)/(B1 - B0)); return w <= 0 ? posB(ms) : w >= 1 ? posC(ms) : add(sc(posB(ms), 1 - w), sc(posC(ms), w)); };
   // --- after: the fall forwards to the air, then slowed to the sea
   const D = []; r = last.slice(1, 4); v = last.slice(4, 7); t = last[0]; D.push(r); let ei = null;
@@ -2146,7 +2147,8 @@ const ART_REBUILT = (() => {
   for (let ms = tD0 + 10e3; ms < S1; ms += 10e3) post.push(row(ms, posPost));
   post.push(row(S1, posPost));
   ART_SC.unshift(...pre); ART_SC.push(...post);
-  return { L0, L1, TA: ms0, TB: tD0, EI: ei.ms, CH: ei.ms + 0.7*(S1 - ei.ms), S1, info: { per: [new Date(tp).toISOString(), Math.round(per.d - RE)], join: [Math.round(Math.acos(dot(pad, gB))*RE), Math.round(hB)], ei: [new Date(ei.ms).toISOString(), Math.round(dist), +pw.toFixed(2)] } };
+  const aimU = geo(28.6083, -80.6041);                       // (pad 39A, 2.6 km down the shore from 39B: what the eye rests on as it leaves)
+  return { pad, aim: sc(aimU, surf(aimU)/RE), L0, L1, TA: ms0, TB: tD0, EI: ei.ms, CH: ei.ms + 0.7*(S1 - ei.ms), S1, info: { per: [new Date(tp).toISOString(), Math.round(per.d - RE)], join: [Math.round(Math.acos(dot(pad, gB))*RE), Math.round(hB)], ei: [new Date(ei.ms).toISOString(), Math.round(dist), +pw.toFixed(2)] } };
 })();
 function artHerm(T, s){                                      // position at s seconds after ART_T0 (cubic Hermite)
   let lo = 0, hi = T.length - 1; s = Math.min(T[hi][0], Math.max(T[0][0], s));
@@ -2238,7 +2240,16 @@ function artPose(){
   let fw = sub(artCam(tb, astro(tb)).cam, artCam(ta, astro(ta)).cam); fw = sub(fw, sc(rad, dot(fw, rad)));
   fw = len(fw) > 1e-9 ? norm(fw) : norm(cross([0, 1, 0], rad));
   const pt = Math.min(Math.PI/2, dip + Math.min(0.35, 0.15*innerHeight*CSS_PIX));
-  const lookE = norm(sub(sc(fw, Math.cos(pt)), sc(rad, Math.sin(pt)))), upE = norm(add(sc(rad, Math.cos(pt)), sc(fw, Math.sin(pt))));
+  let lookE = norm(sub(sc(fw, Math.cos(pt)), sc(rad, Math.sin(pt)))), upE = norm(add(sc(rad, Math.cos(pt)), sc(fw, Math.sin(pt))));
+  // Leaving the pad the eye stays on where it left from: along the shore to the next pad at lift-off, then down on
+  // the whole launch site as it falls away below and behind. From about two minutes up it turns forward, to the
+  // horizon ahead, and by four it is there.
+  const tl = (ms - ART_REBUILT.L0)/1000;
+  if (tl < 230){
+    const q = Math.min(1, Math.max(0, (tl - 110)/120)), wl = 1 - q*q*(3 - 2*q), toA = sub(ART_REBUILT.aim, cam), hd = sub(toA, sc(rad, dot(toA, rad)));
+    const upL = norm(add(rad, sc(norm(hd), 0.5)));
+    lookE = norm(add(sc(norm(toA), wl), sc(lookE, 1 - wl))); upE = norm(add(sc(upL, wl), sc(upE, 1 - wl)));
+  }
   const fx = Math.min(1, Math.max(0, (len(cam) - 4)/6)), wE = (1 - fx*fx*(3 - 2*fx))*(1 - k)*(ART.face ? 0 : 1);   // (level horizon near the Earth, north up far from it)
   const upPref = norm(add(sc(upE, wE), sc([0, 1, 0], 1 - wE)));
   let look = norm(add(sc(lookE, 1 - k), sc(norm(dm), k)));
@@ -3700,7 +3711,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !A
 
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(()=>{}); } catch(e){} }
 window.__astroTest = ms => { const a = astro(ms); const ll = v => { const l = len(v); return [Math.atan2(v[0], v[2])/D2R, Math.asin(v[1]/l)/D2R, l]; }; const J = a.J2Wr; return { sun: ll(a.sun), moon: ll(a.moon), pl: a.planets.map(p => [p.mag.toFixed(2), (Math.atan2(p.dir[1],p.dir[0])/D2R+360)%360, Math.asin(p.dir[2])/D2R]) }; };
-window.__earth = { get heights(){ return HT.state; }, heightAt: (la, lo) => HT.at(la, lo), moonTrue: ms => artHerm(ART_MOON, (ms - ART_T0)/1000), fn: { astro, artCam, artHerm, ART_REBUILT, norm, cross, sc, add, sub, dot, len, mulMV, AU_ER }, get detail(){ return DETAIL.state(); }, get alt(){return alt;}, set alt(v){alt=v; touch();}, get pitch(){return pitch;}, set pitch(v){pitch=v; touch();}, get tiltNow(){ return tiltNow(); }, get pitchMax(){ return pitchMax(); },
+window.__earth = { get heights(){ return HT.state; }, get art(){ return ART; }, heightAt: (la, lo) => HT.at(la, lo), moonTrue: ms => artHerm(ART_MOON, (ms - ART_T0)/1000), fn: { astro, artCam, artHerm, ART_REBUILT, norm, cross, sc, add, sub, dot, len, mulMV, AU_ER }, get detail(){ return DETAIL.state(); }, get alt(){return alt;}, set alt(v){alt=v; touch();}, get pitch(){return pitch;}, set pitch(v){pitch=v; touch();}, get tiltNow(){ return tiltNow(); }, get pitchMax(){ return pitchMax(); },
   twist(a){ rotateCam(R[2], a); touch(); }, zoom(f){ setAlt(alt*f); touch(); }, tilt(d){ tiltBy(d); touch(); },
   faceDirOff(d, deg){ const b = norm(d); const ax = norm(cross(b,[0,1,0])); this.faceDir(rot(b, ax, deg*D2R)); },
   faceDir(d){ R = northUp(norm(d)); touch(); },
