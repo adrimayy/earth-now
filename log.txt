@@ -1,0 +1,7 @@
+hour 2027-01-02 18:00 UTC (3000, 4999)
+  clear-sky look from 7 earlier days
+  model: cycle 2027-01-02 12 + 6 h
+  night relation (counts colder > brightness): 0>0.12, 2>0.20, 6>0.30, 13>0.39, 24>0.46, 39>0.51, 57>0.56, 83>0.56, 113>0.70, 139>0.83
+  low cloud the model has (share of sky > brightness): 0.01>0.00, 0.10>0.07, 0.29>0.07, 0.50>0.07, 0.70>0.09, 0.88>0.13, 0.99>0.31
+  model cloud south: by rank (model 0.04, 0.24, 0.54 -> 0.32, 0.46, 0.64); north: by rank (model 0.06, 0.25, 0.57 -> 0.33, 0.44, 0.51)
+written: cloud over 77% of the map; tops: half below 2.1 km, a tenth above 5.6 km
